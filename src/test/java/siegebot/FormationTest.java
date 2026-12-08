@@ -382,7 +382,7 @@ class FormationTest {
     @Test
     void retreatCandidateIgnoresVerticallyFarOccupants() {
         java.util.List<double[]> cands = java.util.List.of(new double[] {0, 0, 0}, new double[] {5, 0, 0});
-        java.util.List<double[]> occ = java.util.List.of(new double[] {0, Separation.VERTICAL_OVERLAP, 0});
+        java.util.List<double[]> occ = java.util.List.of(new double[] {0, Terrain.VERTICAL_OVERLAP, 0});
         assertEquals(0, Formation.chooseRetreatCandidate(cands, occ, 0.9));
     }
 }

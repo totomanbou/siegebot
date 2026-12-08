@@ -38,14 +38,12 @@ public final class UnitPicks {
     /** 持ち主 → 兵科選択で呼べる残りの回数。 */
     private final Map<UUID, Integer> picks = new HashMap<>();
 
-    /** 本番用。回数が変わった人がオンラインなら、兵科選択のアイテムを回数に合わせる。 */
-    public UnitPicks(SiegeBotPlugin plugin) {
-        this(plugin, plugin.delegations(), id -> {
-            Player p = Bukkit.getPlayer(id);
-            if (p != null && plugin.unitItem() != null) {
-                plugin.unitItem().sync(p);
-            }
-        });
+    /**
+     * 本番用。syncHook は回数が変わった人ごとに呼ばれる（兵科選択のアイテムを回数に合わせ直す処理は呼び出し側が渡す）。
+     * 譲渡の一覧（{@link SiegeBotPlugin#delegations()}）は、このコンストラクタの前に作ってある必要がある。
+     */
+    public UnitPicks(SiegeBotPlugin plugin, Consumer<UUID> syncHook) {
+        this(plugin, plugin.delegations(), syncHook);
     }
 
     /** テスト用（Bukkit なし）。syncHook は回数が変わった人ごとに呼ばれる。 */

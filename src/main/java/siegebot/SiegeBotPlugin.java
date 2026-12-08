@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import org.bukkit.Bukkit;
 import org.bukkit.command.PluginCommand;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -15,6 +16,8 @@ public final class SiegeBotPlugin extends JavaPlugin {
 
     private MapProfiles profiles;
     private SiegeData data;
+    private BotRegistry registry;
+    private NavigationWatch navigationWatch;
     private BotManager bots;
     private Teams teams;
     private Formation formation;
@@ -50,11 +53,19 @@ public final class SiegeBotPlugin extends JavaPlugin {
         profiles.warnings().forEach(getLogger()::warning);
         getLogger().info("適用中のマップ: " + profiles.describeActive());
         delegations = new Delegations();
+        registry = new BotRegistry();
+        navigationWatch = new NavigationWatch(this);
         bots = new BotManager(this);
         teams = new Teams(this);
         formation = new Formation(this);
         separation = new Separation(this);
-        picks = new UnitPicks(this);
+        // 回数が変わった人がオンラインなら、兵科選択のアイテム（紙）を回数に合わせて配り直す
+        picks = new UnitPicks(this, id -> {
+            Player p = Bukkit.getPlayer(id);
+            if (p != null && unitItem != null) {
+                unitItem.sync(p);
+            }
+        });
         combatDebug = new CombatDebug(this);
         shields = new Shields(this);
         soldiers = new Soldiers();
@@ -79,6 +90,7 @@ public final class SiegeBotPlugin extends JavaPlugin {
         if (sbc != null) {
             PlayerCommand pc = new PlayerCommand(this);
             playerCommand = pc;
+            bots.setOnBotGone(name -> playerCommand.forgetBot(name));
             sbc.setExecutor(pc);
             sbc.setTabCompleter(pc);
             Bukkit.getPluginManager().registerEvents(pc.menu(), this);
@@ -108,7 +120,7 @@ public final class SiegeBotPlugin extends JavaPlugin {
         List<String> warnings = profiles.warnings();
         warnings.forEach(getLogger()::warning);
         separation.clearState();
-        bots.navigationWatch().clearStats();
+        navigationWatch.clearStats();
         archers.lowerAll();
         shields.lowerAll(); // 構えたままの遅い歩きを、新しい設定の速さに戻してから入れ直す
         startTasks();
@@ -181,7 +193,7 @@ public final class SiegeBotPlugin extends JavaPlugin {
         archers.lowerAll();
         shields.lowerAll();
         separation.clearState();
-        bots.navigationWatch().clearStats();
+        navigationWatch.clearStats();
         bots.reapplySettings(true);
         bots.syncPersonalBots();
         spawnSavedBots();
@@ -269,6 +281,16 @@ public final class SiegeBotPlugin extends JavaPlugin {
 
     public BotManager bots() {
         return bots;
+    }
+
+    /** 出ているボットの一覧と Citizens の登録簿（読む側はここから引く）。 */
+    public BotRegistry registry() {
+        return registry;
+    }
+
+    /** 詰まりの見張りと復旧の集計。 */
+    NavigationWatch navigationWatch() {
+        return navigationWatch;
     }
 
     /** 陣営の判定と、敵・味方の一覧。 */

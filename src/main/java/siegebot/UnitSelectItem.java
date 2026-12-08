@@ -72,7 +72,7 @@ final class UnitSelectItem implements Listener {
 
     /** 持たせる: 回数が残っているか、一度持ったことがあれば 1 つ持たせる（なければ足す）。回数が 0 になっても消さない。 */
     void sync(Player p) {
-        if (plugin.bots().byEntity(p) != null) {
+        if (plugin.registry().byEntity(p) != null) {
             return; // ボット（プレイヤーの姿の NPC）には持たせない
         }
         PlayerInventory inv = p.getInventory();

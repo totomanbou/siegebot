@@ -15,13 +15,11 @@ import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
 import java.util.HashMap;
 import io.papermc.paper.entity.TeleportFlag;
-import net.citizensnpcs.api.CitizensAPI;
 import net.citizensnpcs.api.ai.Navigator;
 import net.citizensnpcs.api.ai.NavigatorParameters;
 import net.citizensnpcs.api.ai.PathfinderType;
 import net.citizensnpcs.api.event.SpawnReason;
 import net.citizensnpcs.api.npc.NPC;
-import net.citizensnpcs.api.npc.NPCRegistry;
 import net.citizensnpcs.api.trait.trait.Equipment;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -51,7 +49,7 @@ import org.bukkit.inventory.meta.ItemMeta;
  */
 public final class BotManager {
 
-    public static final int TICK_PERIOD = 10;
+    public static final int TICK_PERIOD = Constants.BOT_TICK_PERIOD;
     /** 見えていなくても気づく距離。 */
     private static final double SENSE_RADIUS = 5.0;
     /** この距離の敵には、持ち場からの距離（leash）に関係なく応戦する。 */
@@ -60,8 +58,8 @@ public final class BotManager {
     private static final double RETARGET_MARGIN = 2.0;
 
     private final SiegeBotPlugin plugin;
-    private final NPCRegistry registry;
-    private final Map<String, SoldierBot> bots = new LinkedHashMap<>();
+    /** ボットの一覧と Citizens の登録簿（{@link SiegeBotPlugin#registry()}）。追加・削除はここからだけ行う。 */
+    private final BotRegistry registry;
     private long tickCount;
     /** 最後に自動で回復させた時刻（サーバーの tick）。 */
     private final Map<Side, Long> lastRegenTick = new java.util.EnumMap<>(Side.class);
@@ -71,52 +69,52 @@ public final class BotManager {
     private final Map<UUID, Integer> ownerLives = new HashMap<>();
 
     private final NameTags nameTags;
+    /** 詰まりの見張り（{@link SiegeBotPlugin#navigationWatch()}。プラグインが先に作る）。 */
     private final NavigationWatch navigationWatch;
+    /** ボットが消えた・倒れたときに、名前を知らせる先（選択から外すなど）。つながなければ null。 */
+    private Consumer<String> onBotGone;
 
     public BotManager(SiegeBotPlugin plugin) {
         this.plugin = plugin;
-        this.registry = CitizensAPI.createInMemoryNPCRegistry("siegebot");
+        this.registry = plugin.registry();
         this.nameTags = new NameTags(plugin);
-        this.navigationWatch = new NavigationWatch(plugin);
+        this.navigationWatch = plugin.navigationWatch();
     }
 
-    /** 詰まりの見張りと復旧の集計。 */
+    /** 詰まりの見張りと復旧の集計（{@link SiegeBotPlugin#navigationWatch()} に委譲）。 */
     NavigationWatch navigationWatch() {
         return navigationWatch;
     }
 
-    // ---- 一覧 ----
+    /** ボットが消えた・倒れたときに、そのボットの名前を受け取る先をつなぐ（null で外す）。 */
+    public void setOnBotGone(Consumer<String> listener) {
+        this.onBotGone = listener;
+    }
+
+    /** ボットが消えた・倒れたことを、つないである先に知らせる。つないでいなければ何もしない。 */
+    private void notifyBotGone(String name) {
+        if (onBotGone != null) {
+            onBotGone.accept(name);
+        }
+    }
+
+    // ---- 一覧（{@link BotRegistry} に委譲） ----
 
     public Collection<SoldierBot> all() {
-        return bots.values();
+        return registry.all();
     }
 
     public List<SoldierBot> of(Side side) {
-        List<SoldierBot> r = new ArrayList<>();
-        for (SoldierBot b : bots.values()) {
-            if (b.side == side) {
-                r.add(b);
-            }
-        }
-        return r;
+        return registry.of(side);
     }
 
     public SoldierBot get(String name) {
-        return name == null ? null : bots.get(name.toLowerCase(Locale.ROOT));
+        return registry.get(name);
     }
 
     /** エンティティがボットならそのボット、違えば null。 */
     public SoldierBot byEntity(Entity e) {
-        if (e == null || !registry.isNPC(e)) {
-            return null;
-        }
-        NPC npc = registry.getNPC(e);
-        for (SoldierBot b : bots.values()) {
-            if (b.npc == npc) {
-                return b;
-            }
-        }
-        return null;
+        return registry.byEntity(e);
     }
 
     // ---- 生成・破棄 ----
@@ -157,9 +155,9 @@ public final class BotManager {
         }
         // 先にいるボットと重ならない所に出す（方針の持ち場は元の at のまま）
         Location spawnAt = s.separationEnabled
-                ? plugin.separation().findOpenSpot(at, aliveLocations(null), s.separationMinDistance)
+                ? Terrain.findOpenSpot(at, aliveLocations(null), s.separationMinDistance)
                 : at;
-        NPC npc = registry.createNPC(EntityType.PLAYER, name);
+        NPC npc = registry.npcRegistry().createNPC(EntityType.PLAYER, name);
         npc.setProtected(false);
         npc.data().set(NPC.Metadata.DISABLE_DEFAULT_STUCK_ACTION, true);
         npc.data().set(NPC.Metadata.KEEP_CHUNK_LOADED, true);
@@ -170,11 +168,34 @@ public final class BotManager {
         bot.order = owner != null && ownerName != null
                 ? Order.follow(ownerName, Order.Stance.GUARD)
                 : Order.hold(Point.of(at), Order.Stance.GUARD);
-        bots.put(name.toLowerCase(Locale.ROOT), bot);
+        registry.put(name, bot);
         npc.data().set(NPC.Metadata.NAMEPLATE_VISIBLE, false); // Citizens の名前を一瞬も出さない（NameTags の表示を使う）
         npc.spawn(spawnAt, SpawnReason.PLUGIN);
         applyMaxHealth(bot, true);
+        try {
+            updateTags(bot);
+        } catch (RuntimeException e) {
+            plugin.getLogger().warning("ボット " + name + " のタグの付与で例外: " + e); // 出すこと自体は止めない（毎回の行動で付け直す）
+        }
         return bot;
+    }
+
+    /**
+     * 出ているボットのエンティティに、陣営・兵種・持ち主・指揮者のスコアボードのタグを付け直す（{@link BotTags}）。
+     * 出ていないボットには何もしない。
+     */
+    private void updateTags(SoldierBot bot) {
+        if (!bot.npc.isSpawned()) {
+            return;
+        }
+        Entity entity = bot.npc.getEntity();
+        if (entity == null) {
+            return;
+        }
+        String ownerName = bot.owner == null ? null : Bukkit.getOfflinePlayer(bot.owner).getName();
+        UUID cmd = commanderOf(bot);
+        String commanderName = cmd == null ? null : Bukkit.getOfflinePlayer(cmd).getName();
+        BotTags.apply(entity, BotTags.desiredTags(bot.side, bot.type, bot.owner != null, ownerName, commanderName));
     }
 
     /**
@@ -200,23 +221,15 @@ public final class BotManager {
 
     /** 出ているボット（exclude に入っているものを除く）の今の位置。exclude は null 可。 */
     List<Location> aliveLocations(Collection<SoldierBot> exclude) {
-        List<Location> r = new ArrayList<>();
-        for (SoldierBot b : bots.values()) {
-            if (b.alive() && (exclude == null || !exclude.contains(b))) {
-                r.add(b.npc.getEntity().getLocation());
-            }
-        }
-        return r;
+        return registry.aliveLocations(exclude);
     }
 
     public boolean remove(String name) {
-        SoldierBot b = name == null ? null : bots.remove(name.toLowerCase(Locale.ROOT));
+        SoldierBot b = name == null ? null : registry.remove(name);
         if (b == null) {
             return false;
         }
-        if (plugin.playerCommand() != null) {
-            plugin.playerCommand().forgetBot(b.name);
-        }
+        notifyBotGone(b.name);
         nameTags.remove(b);
         b.npc.destroy();
         return true;
@@ -224,26 +237,17 @@ public final class BotManager {
 
     public void removeAll() {
         nameTags.removeAll();
-        for (SoldierBot b : bots.values()) {
+        for (SoldierBot b : registry.all()) {
             b.npc.destroy();
         }
-        bots.clear();
+        registry.clear();
     }
 
     // ---- 専用のボット（プレイヤーごと。1 人が複数体持てる） ----
 
     /** そのプレイヤーの専用のボット（出した順）。なければ空。 */
     public List<SoldierBot> ownedBy(UUID player) {
-        List<SoldierBot> r = new ArrayList<>();
-        if (player == null) {
-            return r;
-        }
-        for (SoldierBot b : bots.values()) {
-            if (player.equals(b.owner)) {
-                r.add(b);
-            }
-        }
-        return r;
+        return registry.ownedBy(player);
     }
 
     /** そのプレイヤーの専用のボットを全部消す。 */
@@ -284,7 +288,7 @@ public final class BotManager {
                 plugin.picks().syncPlayers(ownerId, del.commander());
             }
         }
-        for (SoldierBot b : new ArrayList<>(bots.values())) {
+        for (SoldierBot b : new ArrayList<>(registry.all())) {
             if (b.owner != null && onlineSides.get(b.owner) != b.side) {
                 remove(b.name);
             } else if (b.custodian != null && onlineSides.get(b.custodian) != b.side) {
@@ -351,7 +355,7 @@ public final class BotManager {
         if (commander == null) {
             return r;
         }
-        for (SoldierBot b : bots.values()) {
+        for (SoldierBot b : registry.all()) {
             if (commander.equals(commanderOf(b))) {
                 r.add(b);
             }
@@ -477,7 +481,7 @@ public final class BotManager {
         }
         // 持ち主が倒れた後も預かっていた兵も、生きたまま持ち主に戻す
         Map<UUID, Integer> returned = new LinkedHashMap<>();
-        for (SoldierBot b : bots.values()) {
+        for (SoldierBot b : registry.all()) {
             if (commanderId.equals(b.custodian)) {
                 Player op = Bukkit.getPlayer(b.owner);
                 releaseCustody(b, op != null && op.isOnline() ? op.getName() : null);
@@ -646,7 +650,7 @@ public final class BotManager {
         Map<UUID, Integer> killedByOwner = new HashMap<>(); // 倒れた体数（回数を戻さない兵も含む。知らせる文に使う）
         // 持ち主が倒れた後も預かっていた兵（前の命の兵）は倒れる。持ち主が倒れる前に呼んだ兵なので回数は戻さない
         Map<UUID, Integer> custodialKilled = new LinkedHashMap<>();
-        for (SoldierBot b : new ArrayList<>(bots.values())) {
+        for (SoldierBot b : new ArrayList<>(registry.all())) {
             if (commanderId.equals(b.custodian)) {
                 b.custodian = null;
                 b.custodianName = null;
@@ -908,7 +912,7 @@ public final class BotManager {
      */
     public void onBotDied(SoldierBot bot) {
         Bukkit.getScheduler().runTask(plugin, () -> {
-            if (bots.get(bot.name.toLowerCase(Locale.ROOT)) == bot && !bot.npc.isSpawned()) {
+            if (registry.get(bot.name) == bot && !bot.npc.isSpawned()) {
                 remove(bot.name);
             }
         });
@@ -936,8 +940,8 @@ public final class BotManager {
         }
         le.setHealth(0.0);
         boolean died = !b.alive() || le.isDead() || le.getHealth() <= 0.0;
-        if (died && plugin.playerCommand() != null) {
-            plugin.playerCommand().forgetBot(b.name);
+        if (died) {
+            notifyBotGone(b.name);
         }
         return died;
     }
@@ -979,7 +983,7 @@ public final class BotManager {
      * refreshEquipment が true なら装備も入れ直す（盾の耐久は満タンに戻る）。/sb reload では false（装備は触らない）。
      */
     public void reapplySettings(boolean refreshEquipment) {
-        for (SoldierBot b : bots.values()) {
+        for (SoldierBot b : registry.all()) {
             if (refreshEquipment && b.npc.isSpawned()) {
                 applyEquipment(b.npc, b.side, b.type);
             }
@@ -1226,8 +1230,7 @@ public final class BotManager {
 
     /** 陣営のリスポーン地点。未設定なら null。 */
     public Location spawnLocation(Side side) {
-        Point p = plugin.data().spawns().get(side);
-        return p == null ? null : p.toLocation();
+        return plugin.data().spawnLocation(side);
     }
 
     /** 「守れ」の横隊が向く向きを決める（指示した人が見ていた向き）。 */
@@ -1258,7 +1261,7 @@ public final class BotManager {
         TextColor attackColor = plugin.teams().colorOf(Side.ATTACK);
         TextColor defendColor = plugin.teams().colorOf(Side.DEFEND);
         Formation.Layout layout = plugin.formation().computeLayout(); // 全ボットの持ち場を 1 回だけ出す
-        for (SoldierBot bot : bots.values()) {
+        for (SoldierBot bot : registry.all()) {
             // 倒れているボットも含めて、期限切れの除外を掃除する（unreachableStrikes は指数の段を保つので残す）
             bot.unreachableTargets.values().removeIf(until -> until <= now);
             bot.lineBlockedTargets.values().removeIf(until -> until <= now);
@@ -1271,6 +1274,7 @@ public final class BotManager {
                 }
                 tickBot(bot, layout, now);
                 nameTags.update(bot, bot.side == Side.ATTACK ? attackColor : defendColor);
+                updateTags(bot);
             } catch (RuntimeException e) {
                 plugin.getLogger().warning("ボット " + bot.name + " の処理で例外: " + e);
             }
@@ -1472,7 +1476,7 @@ public final class BotManager {
         }
         boolean inReach = switch (bot.type) {
             case ARCHER -> self.getLocation().distance(enemy.getLocation()) <= s.archerRange;
-            case SPEARMAN -> Formation.reachDistance(self, enemy) <= s.unit(UnitType.SPEARMAN).attackRange;
+            case SPEARMAN -> Terrain.reachDistance(self, enemy) <= s.unit(UnitType.SPEARMAN).attackRange;
             default -> self.getLocation().distance(enemy.getLocation()) <= s.unit(UnitType.SOLDIER).attackRange;
         };
         return !inReach;

@@ -43,7 +43,7 @@ public final class SoldierBot {
     Location stuckPos;
     long stuckTick;
     /** 詰まりの見張り（{@link NavigationWatch}）: 直前の歩きの種類。 */
-    NavigationWatch.Kind stuckKind;
+    NavKind stuckKind;
     /** 見張り: 敵を追っているときの追跡対象。 */
     UUID stuckTargetId;
     /** 見張り: 敵を追っていないときの目標の位置。 */

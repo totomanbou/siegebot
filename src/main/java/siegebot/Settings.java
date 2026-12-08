@@ -217,19 +217,19 @@ public final class Settings {
         arriveRadius = c.getDouble("combat.arrive-radius", 3);
         separationEnabled = c.getBoolean("separation.enabled", true);
         // 上限は横隊の間隔より少し小さく（横隊の位置どうしが押し合わないように）
-        separationMinDistance = Math.max(0.6, Math.min(Formation.FORMATION_SPACING - 0.1,
+        separationMinDistance = Math.max(0.6, Math.min(Constants.FORMATION_SPACING - 0.1,
                 c.getDouble("separation.min-distance", 0.9)));
         pathRange = (float) c.getDouble("combat.path-range", 96);
         maxFallDistance = Math.max(0, c.getInt("combat.max-fall-distance", 384));
         fallDamage = c.getBoolean("combat.fall-damage", true);
         regenAmount = Math.max(0.0, c.getDouble("combat.regen-amount", 1.0));
-        regenIntervalTicks = Math.max(BotManager.TICK_PERIOD,
+        regenIntervalTicks = Math.max(Constants.BOT_TICK_PERIOD,
                 (int) Math.round(c.getDouble("combat.regen-interval-seconds", 2.0) * 20));
         regenDelayTicks = (int) Math.round(Math.max(0, c.getDouble("combat.regen-delay-seconds", 10.0)) * 20);
         speed = (float) c.getDouble("combat.speed", 1.5);
         damageMultiplier = Math.max(0.0, c.getDouble("combat.damage-multiplier", 1.2));
         defenseMultiplier = Math.max(0.1, c.getDouble("combat.defense-multiplier", 1.2));
-        retargetTicks = Math.max(BotManager.TICK_PERIOD,
+        retargetTicks = Math.max(Constants.BOT_TICK_PERIOD,
                 (int) Math.round(c.getDouble("combat.retarget-seconds", 2.0) * 20));
         attackRange = c.getDouble("combat.attack-range", 3.0);
         attackDelayTicks = Math.max(1, c.getInt("combat.attack-delay-ticks", 12));
@@ -238,7 +238,7 @@ public final class Settings {
         shieldEnabled = c.getBoolean("shield.enabled", true);
         shieldDetectRadius = Math.max(1.0, c.getDouble("shield.detect-radius", 24));
         shieldMoveSpeedMultiplier = Math.max(0.05, c.getDouble("shield.move-speed-multiplier", 0.3));
-        shieldLowerAfterTicks = Math.max(Shields.TICK_PERIOD,
+        shieldLowerAfterTicks = Math.max(Constants.SHIELD_TICK_PERIOD,
                 (int) Math.round(c.getDouble("shield.lower-after-seconds", 0.5) * 20));
         shieldBlockingDelayTicks = Math.max(0, c.getInt("shield.blocking-delay-ticks", 0));
 

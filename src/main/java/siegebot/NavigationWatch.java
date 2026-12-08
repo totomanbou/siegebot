@@ -47,9 +47,6 @@ final class NavigationWatch {
     /** 同じボット・同じ理由のログを間引く間隔（tick）。 */
     static final int LOG_THROTTLE_TICKS = 200;
 
-    /** 歩きの種類。 */
-    enum Kind { BACKOFF, FINE, WALK, CHASE }
-
     /** 復旧の理由（/sb debug の集計とログに使う）。 */
     enum Reason { EMPTY_PATH, BACKOFF_STUCK, BACKOFF_CAP, FINE, WALK, CHASE, UNREACHABLE, ALLY_LINE, SHIELD_CAP }
 
@@ -64,25 +61,25 @@ final class NavigationWatch {
     // ---- 純粋な判定（単体テスト用） ----
 
     /** 歩きの種類。歩いていなければ null。後退・敵を追う・横隊の直線寄せ・ふつうの歩きの順に決める。 */
-    static Kind classify(boolean navigating, boolean backingOff, boolean hasEntityTarget, boolean straightLine) {
+    static NavKind classify(boolean navigating, boolean backingOff, boolean hasEntityTarget, boolean straightLine) {
         if (!navigating) {
             return null;
         }
         if (backingOff) {
-            return Kind.BACKOFF;
+            return NavKind.BACKOFF;
         }
         if (hasEntityTarget) {
-            return Kind.CHASE;
+            return NavKind.CHASE;
         }
-        return straightLine ? Kind.FINE : Kind.WALK;
+        return straightLine ? NavKind.FINE : NavKind.WALK;
     }
 
     /**
      * 進んだか。直線寄せは目標までの距離が縮んだときだけ。それ以外は、水平か上下に動いたか、目標までの距離が縮んだとき
      * （はしごや段差の縦の動きも進みとみなす）。
      */
-    static boolean madeProgress(Kind kind, double dx, double dy, double dz, double goalDist, double bestGoalDist) {
-        if (kind == Kind.FINE) {
+    static boolean madeProgress(NavKind kind, double dx, double dy, double dz, double goalDist, double bestGoalDist) {
+        if (kind == NavKind.FINE) {
             return goalDist <= bestGoalDist - FINE_SHRINK_THRESHOLD;
         }
         return Math.hypot(dx, dz) > MOVE_PROGRESS_THRESHOLD || Math.abs(dy) > MOVE_PROGRESS_THRESHOLD
@@ -97,7 +94,7 @@ final class NavigationWatch {
     }
 
     /** 詰まりとみなすまでの時間（tick）。 */
-    static int stuckThreshold(Kind kind) {
+    static int stuckThreshold(NavKind kind) {
         return switch (kind) {
             case BACKOFF -> BACKOFF_STUCK_TICKS;
             case FINE -> FINE_STUCK_TICKS;
@@ -157,7 +154,7 @@ final class NavigationWatch {
         bot.consecutiveChaseStucks = 0;
     }
 
-    private static void resetProgress(SoldierBot bot, Kind kind, UUID targetId, Location goalLoc, Location here, long now,
+    private static void resetProgress(SoldierBot bot, NavKind kind, UUID targetId, Location goalLoc, Location here, long now,
                                       double goalDist) {
         bot.stuckKind = kind;
         bot.stuckTargetId = targetId;
@@ -191,7 +188,7 @@ final class NavigationWatch {
         int pathNodes = countNodes(path);
         boolean pathEmpty = !straightLine && pathNodes == 0;
         EntityTarget et = nav.getEntityTarget();
-        Kind kind = classify(true, bot.backingOff, et != null, straightLine);
+        NavKind kind = classify(true, bot.backingOff, et != null, straightLine);
 
         Location here = self.getLocation();
         Entity targetEnt = et != null ? et.getTarget() : null;
@@ -213,8 +210,8 @@ final class NavigationWatch {
 
         boolean worldDiff = bot.stuckPos == null || bot.stuckPos.getWorld() != here.getWorld();
         boolean kindChanged = bot.stuckKind != kind;
-        boolean targetChanged = kind == Kind.CHASE && !Objects.equals(bot.stuckTargetId, targetId);
-        boolean goalMoved = (kind == Kind.WALK || kind == Kind.FINE || kind == Kind.BACKOFF)
+        boolean targetChanged = kind == NavKind.CHASE && !Objects.equals(bot.stuckTargetId, targetId);
+        boolean goalMoved = (kind == NavKind.WALK || kind == NavKind.FINE || kind == NavKind.BACKOFF)
                 && goalChanged(bot.stuckGoalPos, goalLoc);
         if (kindChanged || worldDiff || targetChanged) {
             if (kindChanged || targetChanged) {
@@ -226,7 +223,7 @@ final class NavigationWatch {
         }
 
         // 後退の総時間の上限（進んでいても打ち切る）
-        if (kind == Kind.BACKOFF && bot.backoffStartTick > 0 && now - bot.backoffStartTick >= BACKOFF_MAX_TICKS) {
+        if (kind == NavKind.BACKOFF && bot.backoffStartTick > 0 && now - bot.backoffStartTick >= BACKOFF_MAX_TICKS) {
             long elapsed = now - bot.stuckTick;
             bot.backingOff = false;
             bot.backoffStartTick = 0;
@@ -240,7 +237,7 @@ final class NavigationWatch {
         if (madeProgress(kind, here.getX() - bot.stuckPos.getX(), here.getY() - bot.stuckPos.getY(),
                 here.getZ() - bot.stuckPos.getZ(), goalDist, bot.stuckBestGoalDist)) {
             resetProgress(bot, kind, targetId, goalLoc, here, now, goalDist);
-            if (kind == Kind.CHASE) {
+            if (kind == NavKind.CHASE) {
                 bot.consecutiveChaseStucks = 0;
                 if (targetId != null) {
                     bot.unreachableStrikes.remove(targetId);
@@ -272,7 +269,7 @@ final class NavigationWatch {
             }
             case FINE -> {
                 nav.cancelNavigation();
-                double exitRadius = Math.max(Formation.FORMATION_ARRIVE + 0.4,
+                double exitRadius = Math.max(Constants.FORMATION_ARRIVE + 0.4,
                         s.separationEnabled ? s.separationMinDistance : 0.0);
                 double anchorDist = anchor != null && anchor.getWorld() == here.getWorld()
                         ? here.distance(anchor) : Double.POSITIVE_INFINITY;
@@ -309,7 +306,7 @@ final class NavigationWatch {
 
     // ---- 記録 ----
 
-    private void record(SoldierBot bot, Reason reason, Location here, Location goal, Kind kind, long stuckTicks,
+    private void record(SoldierBot bot, Reason reason, Location here, Location goal, NavKind kind, long stuckTicks,
                         boolean onGround, int pathNodes, long now) {
         String detail = String.format(Locale.ROOT, "kind=%s pos=(%.1f,%.1f,%.1f) goal=%s stuck=%dt ground=%b path=%s",
                 kind, here.getX(), here.getY(), here.getZ(),

@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.Logger;
+import org.bukkit.Location;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 
@@ -33,6 +34,12 @@ public final class SiegeData {
     /** 陣営 → リスポーン地点（未設定の陣営は入っていない）。 */
     public Map<Side, Point> spawns() {
         return spawns;
+    }
+
+    /** 陣営のリスポーン地点。未設定なら null。 */
+    public Location spawnLocation(Side side) {
+        Point p = spawns.get(side);
+        return p == null ? null : p.toLocation();
     }
 
     /** /sb spawn で出したボットの名前 → 陣営。 */

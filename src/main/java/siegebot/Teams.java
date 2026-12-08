@@ -14,7 +14,7 @@ import org.bukkit.scoreboard.Team;
 
 /**
  * 陣営（攻め・守り）の判定と、敵・味方の一覧。スコアボードのチームと config.yml の teams を突き合わせる。
- * ボットの一覧（{@link BotManager}）は {@link SiegeBotPlugin#bots()} 経由で引くので、生成の順序は問わない。
+ * ボットの一覧（{@link BotRegistry}）は {@link SiegeBotPlugin#registry()} 経由で引くので、生成の順序は問わない。
  * メインスレッドからだけ呼ぶ。
  */
 public final class Teams {
@@ -32,7 +32,7 @@ public final class Teams {
 
     /** エンティティ（プレイヤーかボット）の陣営。どちらでもなければ null。 */
     public Side sideOf(Entity e) {
-        SoldierBot b = plugin.bots().byEntity(e);
+        SoldierBot b = plugin.registry().byEntity(e);
         if (b != null) {
             return b.side;
         }
@@ -96,7 +96,7 @@ public final class Teams {
             }
             Entity e = Bukkit.getEntity(id);
             if (e instanceof LivingEntity le && !(e instanceof Player) && !(e instanceof ArmorStand)
-                    && plugin.bots().byEntity(e) == null && le.isValid() && !le.isDead()) {
+                    && plugin.registry().byEntity(e) == null && le.isValid() && !le.isDead()) {
                 r.add(le);
             }
         }
@@ -117,7 +117,7 @@ public final class Teams {
     /** 敵: 敵の陣営のプレイヤー・ボットと、敵のチームに入っているモブ。 */
     List<LivingEntity> enemies(Side side) {
         List<LivingEntity> r = new ArrayList<>(humans(side.opposite()));
-        for (SoldierBot b : plugin.bots().of(side.opposite())) {
+        for (SoldierBot b : plugin.registry().of(side.opposite())) {
             if (b.npc.isSpawned() && b.npc.getEntity() instanceof LivingEntity le) {
                 r.add(le);
             }

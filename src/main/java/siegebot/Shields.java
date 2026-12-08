@@ -32,7 +32,7 @@ import org.bukkit.util.Vector;
 final class Shields {
 
     /** 盾の判断の間隔（tick）。 */
-    static final int TICK_PERIOD = 2;
+    static final int TICK_PERIOD = Constants.SHIELD_TICK_PERIOD;
     /** 近接で殴っているとみなす距離は、attack-range にこれを足したもの（ブロック）。 */
     private static final double MELEE_MARGIN = 1.0;
     /** これ以下の速さの矢は、飛んできているとみなさない。 */
@@ -90,7 +90,7 @@ final class Shields {
     void tick() {
         long now = Bukkit.getCurrentTick();
         Map<Side, List<LivingEntity>> enemyCache = new EnumMap<>(Side.class);
-        for (SoldierBot bot : plugin.bots().all()) {
+        for (SoldierBot bot : plugin.registry().all()) {
             try {
                 tickBot(bot, plugin.settings(bot.side), now, enemyCache);
             } catch (RuntimeException e) {
@@ -168,7 +168,7 @@ final class Shields {
         bot.aimStopStartTick = stop.nextAimStopStartTick();
         bot.shieldAimStopCooldownUntilTick = stop.nextCooldownUntilTick();
         if (stop.hitCap()) {
-            plugin.bots().navigationWatch().recordSimple(bot, NavigationWatch.Reason.SHIELD_CAP,
+            plugin.navigationWatch().recordSimple(bot, NavigationWatch.Reason.SHIELD_CAP,
                     "aimStop>=" + AIM_STOP_MAX_TICKS + "t", now);
         }
         if (using && bot.blockLook != null && bot.shieldStopping) {
@@ -184,7 +184,7 @@ final class Shields {
 
     /** 全ボットの盾を下ろし、速さと向きの指定を元に戻す（設定の読み直しの前に呼ぶ）。 */
     void lowerAll() {
-        for (SoldierBot bot : plugin.bots().all()) {
+        for (SoldierBot bot : plugin.registry().all()) {
             Settings s = plugin.settings(bot.side);
             bot.shieldStopping = false;
             bot.aimStopStartTick = -1;

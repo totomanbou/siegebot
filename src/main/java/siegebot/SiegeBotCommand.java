@@ -1,12 +1,19 @@
 package siegebot;
 
+import static siegebot.Messages.msg;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.event.HoverEvent;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.command.Command;
@@ -17,10 +24,9 @@ import org.bukkit.entity.Player;
 /** 管理用の /siegebot（/sb）コマンド。ボットの出し入れ、リスポーン地点、方針の直接設定、試験用の道具。 */
 public final class SiegeBotCommand implements TabExecutor {
 
-    private static final String PREFIX = "[SiegeBot] ";
     private static final Pattern BOT_NAME = Pattern.compile("[A-Za-z0-9_]{1,16}");
     private static final List<String> SUBS = List.of(
-            "help", "revive", "picks", "spawn", "remove", "list", "spawnpoint", "set", "tp", "protect", "map", "debug", "reload");
+            "help", "revive", "picks", "spawn", "remove", "list", "id", "spawnpoint", "set", "tp", "protect", "map", "debug", "reload");
     private static final List<String> SIDES = List.of("attack", "defend");
     private static final List<String> STANCES = List.of("push", "guard");
 
@@ -42,6 +48,7 @@ public final class SiegeBotCommand implements TabExecutor {
             case "picks" -> picks(sender, args);
             case "remove" -> remove(sender, args);
             case "list" -> list(sender);
+            case "id" -> id(sender, args);
             case "spawnpoint" -> spawnpoint(sender, args);
             case "set" -> set(sender, args);
             case "tp" -> tp(sender, args);
@@ -76,11 +83,6 @@ public final class SiegeBotCommand implements TabExecutor {
         return true;
     }
 
-    /** 「[SiegeBot] 」を付けて送り手に 1 行送る。 */
-    static void msg(CommandSender sender, String text) {
-        sender.sendMessage(PREFIX + text);
-    }
-
     private void help(CommandSender sender) {
         msg(sender, "コマンド一覧:");
         msg(sender, "/sb revive <プレイヤー|@p|@a|bots|all> [数] [soldier|spearman|archer] - ボットを参戦させる（倒れていれば戻し、足りなければ出す。"
@@ -91,6 +93,7 @@ public final class SiegeBotCommand implements TabExecutor {
         }
         msg(sender, "/sb remove <名前> - ボットを消す");
         msg(sender, "/sb list - ボットの一覧");
+        msg(sender, "/sb id [ボット|*] - ボットの UUID と付いているタグ（コマンドやほかのプラグインでボットを選ぶための情報）");
         msg(sender, "/sb spawnpoint <attack|defend> [clear | x y z] - リスポーン地点を今いる場所（または座標）にする。clear で消す");
         msg(sender, "/sb set <ボット|*> follow <プレイヤー> | hold | stance <push|guard> - 方針を直接設定する");
         msg(sender, "/sb tp <ボット> [x y z] - ボットを瞬間移動させる（座標なしなら自分の所へ）");
@@ -375,6 +378,55 @@ public final class SiegeBotCommand implements TabExecutor {
         }
     }
 
+    /**
+     * /sb id [ボット|*]: ボットの名前・陣営・兵種・UUID・付いている SiegeBot のタグを 1 体 1 行で出す。
+     * 引数なしか * なら全ボット。出ていない（倒れている）ボットは「倒れている」とだけ書く。
+     * プレイヤーには UUID をクリックでコピーできる形で、コンソール・コマンドブロックには普通の文字列で送る。
+     */
+    private void id(CommandSender sender, String[] args) {
+        if (args.length > 2) {
+            msg(sender, "使い方: /sb id [ボット|*]");
+            return;
+        }
+        List<SoldierBot> targets = new ArrayList<>();
+        if (args.length == 1 || args[1].equals("*")) {
+            targets.addAll(plugin.bots().all());
+        } else {
+            SoldierBot b = plugin.bots().get(args[1]);
+            if (b == null) {
+                msg(sender, "ボット " + args[1] + " はいません。");
+                return;
+            }
+            targets.add(b);
+        }
+        if (targets.isEmpty()) {
+            msg(sender, "ボットはいません。");
+            return;
+        }
+        for (SoldierBot b : targets) {
+            String head = b.name() + " [" + b.side().label() + "・" + b.type().label() + "] ";
+            org.bukkit.entity.Entity entity = b.alive() ? b.npc.getEntity() : null;
+            if (entity == null) {
+                msg(sender, head + "倒れている");
+                continue;
+            }
+            String uuid = entity.getUniqueId().toString();
+            String tags = entity.getScoreboardTags().stream().filter(BotTags::isOurs).sorted().collect(Collectors.joining(","));
+            if (sender instanceof Player p) {
+                Component line = Component.text("[SiegeBot] ", NamedTextColor.GOLD)
+                        .append(Component.text(head + "uuid=", NamedTextColor.WHITE))
+                        .append(Component.text(uuid, NamedTextColor.AQUA)
+                                .clickEvent(ClickEvent.copyToClipboard(uuid))
+                                .hoverEvent(HoverEvent.showText(Component.text("クリックで UUID をコピー"))))
+                        .append(Component.text(" tags=" + tags, NamedTextColor.WHITE));
+                p.sendMessage(line);
+            } else {
+                msg(sender, head + "uuid=" + uuid + " tags=" + tags);
+            }
+        }
+        msg(sender, "選び方の例: @e[tag=siegebot.attack,tag=siegebot.archer] / @e[name=A1] / UUID をそのまま（type=player は付けない）");
+    }
+
     // ---- リスポーン地点 ----
 
     private void spawnpoint(CommandSender sender, String[] args) {
@@ -532,7 +584,7 @@ public final class SiegeBotCommand implements TabExecutor {
         }
         Settings st = plugin.settings(b.side());
         Location spot = st.separationEnabled
-                ? plugin.separation().findOpenSpot(to, plugin.bots().aliveLocations(List.of(b)), st.separationMinDistance)
+                ? Terrain.findOpenSpot(to, plugin.bots().aliveLocations(List.of(b)), st.separationMinDistance)
                 : to;
         plugin.bots().teleport(b, spot); // 移す前の経路を捨て、名前の表示を乗せたまま移す
         msg(sender, b.name() + " を移しました。");
@@ -641,6 +693,7 @@ public final class SiegeBotCommand implements TabExecutor {
             // bots は数を使わないので、数の候補は出さない
             case "revive" -> n == 2 ? reviveTargets()
                     : (n == 3 || n == 4) && !args[1].equalsIgnoreCase("bots") ? reviveExtras(args) : List.of();
+            case "id" -> n == 2 ? botNames(true) : List.of();
             case "protect" -> n == 2 ? botNames(false) : n == 3 ? List.of("on", "off") : List.of();
             case "picks" -> n == 2 ? picksTargets() : n == 3 ? List.of("1", "2", "3", "add", "0") : List.of();
             case "spawnpoint" -> n == 2 ? SIDES : n == 3 ? List.of("clear") : List.of();

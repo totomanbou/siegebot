@@ -201,10 +201,10 @@ class SeparationTest {
         // ちょうど 1.8（0 と 1.8 なら浮動小数でも差が 1.8 ちょうど）も無視
         assertTrue(steps(List.of(
                 sample("a", Side.ATTACK, 0, 0, 0, 0, 0, 0, true, false, false, 0, 0),
-                sample("b", Side.ATTACK, 0.1, Separation.VERTICAL_OVERLAP, 0, 0, 0, 0, true, false, false, 0, 0))).isEmpty());
+                sample("b", Side.ATTACK, 0.1, Terrain.VERTICAL_OVERLAP, 0, 0, 0, 0, true, false, false, 0, 0))).isEmpty());
         List<Separation.BotSample> near = List.of(
                 sample("a", Side.ATTACK, 0, 64, 0, 0, 0, 0, true, false, false, 0, 0),
-                sample("b", Side.ATTACK, 0.1, 64 + Separation.VERTICAL_OVERLAP - 0.01, 0, 0, 0, 0, true, false, false, 0, 0));
+                sample("b", Side.ATTACK, 0.1, 64 + Terrain.VERTICAL_OVERLAP - 0.01, 0, 0, 0, 0, true, false, false, 0, 0));
         assertEquals(2, steps(near).size());
     }
 
@@ -478,20 +478,20 @@ class SeparationTest {
 
     @Test
     void hazardTable() {
-        assertFalse(Separation.isHazard(null));
-        assertFalse(Separation.isHazard(Material.STONE));
-        assertFalse(Separation.isHazard(Material.AIR));
+        assertFalse(Terrain.isHazard(null));
+        assertFalse(Terrain.isHazard(Material.STONE));
+        assertFalse(Terrain.isHazard(Material.AIR));
         for (Material m : new Material[] {Material.WATER, Material.LAVA, Material.FIRE, Material.SOUL_FIRE,
                 Material.CAMPFIRE, Material.SOUL_CAMPFIRE, Material.MAGMA_BLOCK, Material.CACTUS,
                 Material.SWEET_BERRY_BUSH, Material.WITHER_ROSE, Material.POWDER_SNOW}) {
-            assertTrue(Separation.isHazard(m), m.name());
+            assertTrue(Terrain.isHazard(m), m.name());
         }
     }
 
     // ---- findOpenGridSpot ----
 
     /** 平らな広場（高さ 64）。 */
-    private static final Separation.StandableGrid FLAT = (bx, bz, refY) -> Math.abs(64 - refY) <= 1 ? 64 : Integer.MIN_VALUE;
+    private static final Terrain.StandableGrid FLAT = (bx, bz, refY) -> Math.abs(64 - refY) <= 1 ? 64 : Integer.MIN_VALUE;
 
     private static double hdist(double[] p, double x, double z) {
         return Math.hypot(p[0] - x, p[2] - z);
@@ -499,14 +499,14 @@ class SeparationTest {
 
     @Test
     void clearOriginIsReturnedAsIs() {
-        double[] r = Separation.findOpenGridSpot(3.2, 64, 4.7, List.of(new double[] {10, 64, 10}), MIN, FLAT);
+        double[] r = Terrain.findOpenGridSpot(3.2, 64, 4.7, List.of(new double[] {10, 64, 10}), MIN, FLAT);
         assertEquals(3.2, r[0], EPS);
         assertEquals(4.7, r[2], EPS);
     }
 
     @Test
     void crowdedOriginMovesToTheNearestOpenCell() {
-        double[] r = Separation.findOpenGridSpot(0.5, 64, 0.5, List.of(new double[] {0.5, 64, 0.5}), MIN, FLAT);
+        double[] r = Terrain.findOpenGridSpot(0.5, 64, 0.5, List.of(new double[] {0.5, 64, 0.5}), MIN, FLAT);
         assertTrue(hdist(r, 0.5, 0.5) >= MIN);
         assertEquals(1.0, hdist(r, 0.5, 0.5), EPS); // 隣のマスの中心
         assertEquals(64, r[1], EPS);
@@ -514,7 +514,7 @@ class SeparationTest {
 
     @Test
     void largerMinDistanceSkipsAdjacentAndDiagonalCells() {
-        double[] r = Separation.findOpenGridSpot(0.5, 64, 0.5, List.of(new double[] {0.5, 64, 0.5}), 1.5, FLAT);
+        double[] r = Terrain.findOpenGridSpot(0.5, 64, 0.5, List.of(new double[] {0.5, 64, 0.5}), 1.5, FLAT);
         assertTrue(hdist(r, 0.5, 0.5) >= 1.5, "隣（1.0）・斜め（1.414）は選ばない: " + hdist(r, 0.5, 0.5));
         assertEquals(2.0, hdist(r, 0.5, 0.5), EPS);
     }
@@ -522,11 +522,11 @@ class SeparationTest {
     @Test
     void wallsAreNotCrossed() {
         // 原点のマスは x が 0 以下の幅 1 の部屋。x = 1 以上は壁、z は 0 だけが床。x < -1 の外も壁（閉じた小部屋）
-        Separation.StandableGrid room = (bx, bz, refY) -> (bx == 0 || bx == -1) && bz == 0 ? 64 : Integer.MIN_VALUE;
-        double[] r = Separation.findOpenGridSpot(0.5, 64, 0.5, List.of(new double[] {0.5, 64, 0.5}), MIN, room);
+        Terrain.StandableGrid room = (bx, bz, refY) -> (bx == 0 || bx == -1) && bz == 0 ? 64 : Integer.MIN_VALUE;
+        double[] r = Terrain.findOpenGridSpot(0.5, 64, 0.5, List.of(new double[] {0.5, 64, 0.5}), MIN, room);
         assertEquals(-0.5, r[0], EPS); // 部屋の中で唯一空いているマス
         // 部屋の 2 マスとも占められていれば、壁の向こうの空きには出ず、元の場所のまま
-        double[] full = Separation.findOpenGridSpot(0.5, 64, 0.5,
+        double[] full = Terrain.findOpenGridSpot(0.5, 64, 0.5,
                 List.of(new double[] {0.5, 64, 0.5}, new double[] {-0.5, 64, 0.5}), MIN, room);
         assertEquals(0.5, full[0], EPS);
         assertEquals(0.5, full[2], EPS);
@@ -535,18 +535,18 @@ class SeparationTest {
     @Test
     void stepsOfOneAreWalkedButStepsOfTwoAreNot() {
         // 高さが x に応じて 1 段ずつ上がる階段（x = 0 → 64, 1 → 65）。段差 1 は歩ける
-        Separation.StandableGrid stairs = (bx, bz, refY) -> {
+        Terrain.StandableGrid stairs = (bx, bz, refY) -> {
             int h = 64 + Math.max(0, bx);
             return Math.abs(h - refY) <= 1 ? h : Integer.MIN_VALUE;
         };
-        double[] up = Separation.findOpenGridSpot(0.5, 64, 0.5,
+        double[] up = Terrain.findOpenGridSpot(0.5, 64, 0.5,
                 List.of(new double[] {0.5, 64, 0.5}, new double[] {-0.5, 64, 0.5}, new double[] {0.5, 64, 1.5},
                         new double[] {0.5, 64, -0.5}, new double[] {-0.5, 64, 1.5}), MIN, stairs);
         assertTrue(up[1] >= 64);
         assertFalse(up[0] == 0.5 && up[2] == 0.5);
 
         // 段差 2 の崖の向こう（x >= 1）は歩いて行けない: 周りを占めれば元の場所のまま
-        Separation.StandableGrid cliff = (bx, bz, refY) -> {
+        Terrain.StandableGrid cliff = (bx, bz, refY) -> {
             int h = bx >= 1 ? 66 : 64;
             return Math.abs(h - refY) <= 1 ? h : Integer.MIN_VALUE;
         };
@@ -556,7 +556,7 @@ class SeparationTest {
                 occ.add(new double[] {x + 0.5, 64, z + 0.5});
             }
         }
-        double[] r = Separation.findOpenGridSpot(0.5, 64, 0.5, occ, MIN, cliff);
+        double[] r = Terrain.findOpenGridSpot(0.5, 64, 0.5, occ, MIN, cliff);
         assertEquals(0.5, r[0], EPS);
         assertEquals(0.5, r[2], EPS);
     }
@@ -569,7 +569,7 @@ class SeparationTest {
                 occ.add(new double[] {x + 0.5, 64, z + 0.5});
             }
         }
-        double[] r = Separation.findOpenGridSpot(0.5, 64, 0.5, occ, MIN, FLAT);
+        double[] r = Terrain.findOpenGridSpot(0.5, 64, 0.5, occ, MIN, FLAT);
         assertEquals(0.5, r[0], EPS);
         assertEquals(64, r[1], EPS);
         assertEquals(0.5, r[2], EPS);
@@ -580,7 +580,7 @@ class SeparationTest {
         // 30 体を順に同じ地点から探して並べると、どの 2 体も minDist 以上離れる（占有の一覧に足しながら探す）
         List<double[]> occ = new ArrayList<>();
         for (int i = 0; i < 30; i++) {
-            double[] spot = Separation.findOpenGridSpot(0.5, 64, 0.5, occ, MIN, FLAT);
+            double[] spot = Terrain.findOpenGridSpot(0.5, 64, 0.5, occ, MIN, FLAT);
             occ.add(spot);
         }
         for (int i = 0; i < occ.size(); i++) {
@@ -593,7 +593,7 @@ class SeparationTest {
 
     @Test
     void verticallySeparatedOccupantsDoNotBlock() {
-        double[] r = Separation.findOpenGridSpot(0.5, 0, 0.5, List.of(new double[] {0.5, Separation.VERTICAL_OVERLAP, 0.5}), MIN,
+        double[] r = Terrain.findOpenGridSpot(0.5, 0, 0.5, List.of(new double[] {0.5, Terrain.VERTICAL_OVERLAP, 0.5}), MIN,
                 (bx, bz, refY) -> 0);
         assertEquals(0.5, r[0], EPS);
         assertEquals(0.5, r[2], EPS);
@@ -612,7 +612,7 @@ class SeparationTest {
 
     @Test
     void measureSpacingExcludesVerticallyFarPairs() {
-        List<double[]> pos = List.of(new double[] {0, 0, 0}, new double[] {0.1, Separation.VERTICAL_OVERLAP, 0});
+        List<double[]> pos = List.of(new double[] {0, 0, 0}, new double[] {0.1, Terrain.VERTICAL_OVERLAP, 0});
         Separation.SpacingStats st = Separation.measureSpacing(pos);
         assertEquals(0, st.pairs());
         assertEquals(0, st.overlappingCount());
@@ -622,9 +622,9 @@ class SeparationTest {
 
     @Test
     void measureSpacingBoundaryAtHitboxWidthIsNotOverlap() {
-        List<double[]> pos = List.of(new double[] {0, 64, 0}, new double[] {Separation.HITBOX_WIDTH, 64, 0});
+        List<double[]> pos = List.of(new double[] {0, 64, 0}, new double[] {Terrain.HITBOX_WIDTH, 64, 0});
         assertEquals(0, Separation.measureSpacing(pos).overlappingCount());
-        List<double[]> pos2 = List.of(new double[] {0, 64, 0}, new double[] {Separation.HITBOX_WIDTH - 0.001, 64, 0});
+        List<double[]> pos2 = List.of(new double[] {0, 64, 0}, new double[] {Terrain.HITBOX_WIDTH - 0.001, 64, 0});
         assertEquals(1, Separation.measureSpacing(pos2).overlappingCount());
     }
 

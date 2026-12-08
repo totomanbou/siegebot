@@ -11,8 +11,8 @@
 
 ## 導入
 
-1. [Releases](../../releases) から `SiegeBot-0.19.2.jar` を取ってくるか、自分でビルドします（下の「ビルド」）。
-2. サーバーの `plugins` フォルダに、Citizens の jar と `SiegeBot-0.19.2.jar` を入れて起動します。
+1. [Releases](../../releases) から `SiegeBot-0.20.0.jar` を取ってくるか、自分でビルドします（下の「ビルド」）。
+2. サーバーの `plugins` フォルダに、Citizens の jar と `SiegeBot-0.20.0.jar` を入れて起動します。
    指揮棒を使うなら、ItemJoin の jar も入れ、[`itemjoin/items.yml`](itemjoin/items.yml) を `plugins/ItemJoin/items.yml` に置きます。
 3. `plugins/SiegeBot/config.yml` の `teams.attack` / `teams.defend` を、攻め・守りのスコアボードのチーム名（`/team` で作ったチームの名前）に合わせ、`/sb reload` で読み直します。
    既定は `Attack` と `Defence` です。SiegeBot は大文字・小文字を区別せずに比べますが、コマンドのセレクタ（`@a[team=Attack]`）は区別するので、チーム名はそろえておくのが安全です。
@@ -180,6 +180,7 @@ ItemJoin を入れると、参加時とリスポーン時に「指揮棒」が�
 | `/sb picks <プレイヤー\|@p\|@a\|all> [数 \| add 数]` | 兵科選択で呼べる回数を決める・足す・見る（コマンドブロック用。上の「兵科選択」を参照） |
 | `/sb remove <名前>` | ボットを消す |
 | `/sb list` | ボットと方針・持ち主の一覧 |
+| `/sb id [ボット\|*]` | ボットの UUID と付いている SiegeBot のタグを 1 体 1 行で出す（引数なしか `*` で全ボット。プレイヤーには UUID をクリックでコピーできる）。使い方は下の「ほかのコマンド・プラグインからボットを選ぶ」を参照 |
 | `/sb set <ボット\|*> follow <プレイヤー> [push\|guard]` | 方針を直接設定する（追従） |
 | `/sb set <ボット\|*> hold [push\|guard]` | 方針を直接設定する（自分の視点の先を守る） |
 | `/sb set <ボット\|*> stance <push\|guard>` | 構えだけを変える |
@@ -194,6 +195,34 @@ ItemJoin を入れると、参加時とリスポーン時に「指揮棒」が�
 | `/sb debug units [attack\|defend]` | 兵種ごとに今使っている値（速さ・火力・防御力・体力・届く距離・装備など）と、主な設定の値を出す。1 行目に適用中のマップ。攻め・守りで設定が違うときは両方、`attack` / `defend` を付けるとその陣営だけ |
 | `/sb debug kb` | ボットのダメージとノックバック、弓兵の撃った矢、槍兵の突き（届いた距離つき）を 1 件ずつサーバーのログに出す（もう一度で止める。原因の調査用） |
 | `/sb reload` | 設定（`config.yml`・`maps/`・data.yml）の読み直し。装備と盾の耐久は触らない |
+
+## ほかのコマンド・プラグインからボットを選ぶ
+
+ボットはプレイヤーの姿の NPC なので、`@e[type=player,...]` では選べません。`type` を書かずに `@e[name=A1]` とするか、下のタグで選びます。
+
+SiegeBot は、出ているボットに次のスコアボードのタグを付けます（`@e[tag=...]` で選べます）。
+
+| タグ | 付く条件 |
+|---|---|
+| `siegebot` | 全ボット |
+| `siegebot.attack` / `siegebot.defend` | 攻め / 守り |
+| `siegebot.soldier` / `siegebot.spearman` / `siegebot.archer` | 剣兵 / 槍兵 / 弓兵 |
+| `siegebot.owner.<持ち主の名前>` | 持ち主がいるボット（例: `siegebot.owner.Steve`） |
+| `siegebot.noowner` | 持ち主のいないボット（`/sb spawn` で出したもの） |
+| `siegebot.cmd.<指揮者の名前>` | 今の指揮者（譲渡先や預かり手。持ち主のいないボットには付かない） |
+
+名前の部分は、タグに使える文字（半角英数字と `_` `.` `+` `-`）以外を `_` に置き換えます。
+
+例:
+
+```
+@e[tag=siegebot.defend,tag=siegebot.archer]
+@e[tag=siegebot.owner.Steve]
+execute as @e[tag=siegebot.attack] run ...
+```
+
+- UUID は `/sb id` で見られます（プレイヤーは UUID をクリックするとコピーできます）。`data get entity <uuid>` や `execute as <uuid> run ...` にそのまま使えます（`type=player` は付けません）。ほかのプラグインからは `Bukkit.getEntity(uuid)` やタグで取れます。
+- タグは SiegeBot が 0.5 秒ごとに付け直します（陣営や指揮者が変わると変わります）。`siegebot` で始まるタグを手で付け外ししても元に戻ります。それ以外のタグには触れません。
 
 ## マップ別・陣営別の設定
 
@@ -424,7 +453,7 @@ Java 25 と Maven 3.9 以降が必要です。
 mvn package
 ```
 
-`target/SiegeBot-0.19.2.jar` ができます（単体テストも走ります）。
+`target/SiegeBot-0.20.0.jar` ができます（単体テストも走ります）。
 Windows では `build.cmd package` でも同じです（`tools/apache-maven-*` に Maven を置けばそれを、なければ PATH の `mvn` を使います）。
 
 ## リポジトリの中身

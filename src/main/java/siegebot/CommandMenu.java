@@ -76,7 +76,7 @@ public final class CommandMenu implements Listener {
     }
 
     private final SiegeBotPlugin plugin;
-    private final PlayerCommand commands;
+    private final MenuActions commands;
     /** プレイヤー → 指揮メニューで最後に開いていたページ（0 始まり）。 */
     private final Map<UUID, Integer> menuPages = new HashMap<>();
 
@@ -85,7 +85,7 @@ public final class CommandMenu implements Listener {
         menuPages.remove(player);
     }
 
-    public CommandMenu(SiegeBotPlugin plugin, PlayerCommand commands) {
+    public CommandMenu(SiegeBotPlugin plugin, MenuActions commands) {
         this.plugin = plugin;
         this.commands = commands;
     }

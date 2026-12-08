@@ -65,7 +65,7 @@ public final class CombatDebug {
 
     /** ボットが受けたダメージを出す（ボット以外のダメージは出さない）。 */
     void logDamage(EntityDamageEvent event) {
-        if (!enabled || plugin.bots().byEntity(event.getEntity()) == null) {
+        if (!enabled || plugin.registry().byEntity(event.getEntity()) == null) {
             return;
         }
         String by = event instanceof EntityDamageByEntityEvent e ? describe(e.getDamager()) : "-";
@@ -77,7 +77,7 @@ public final class CombatDebug {
 
     /** ボットが受けたノックバックを出す（ボット以外のノックバックは出さない）。 */
     void logKnockback(EntityKnockbackEvent event) {
-        if (!enabled || plugin.bots().byEntity(event.getEntity()) == null) {
+        if (!enabled || plugin.registry().byEntity(event.getEntity()) == null) {
             return;
         }
         String by = event instanceof EntityPushedByEntityAttackEvent e ? describe(e.getPushedBy()) : "-";

@@ -1,5 +1,7 @@
 package siegebot;
 
+import static siegebot.Messages.msg;
+
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.CustomModelData;
 import java.util.ArrayList;
@@ -36,7 +38,7 @@ final class BotDebugView {
         if (profiles.isFallback(saved)) {
             mapLine.append(" (data.yml の ").append(saved).append(" が読めないため default)");
         }
-        SiegeBotCommand.msg(sender, mapLine.toString());
+        msg(sender, mapLine.toString());
         if (filter != null) {
             debugUnitsOf(sender, filter.key(), plugin.settings(filter));
         } else if (!profiles.hasSideDifferences()) {
@@ -50,29 +52,29 @@ final class BotDebugView {
     /** 1 つの設定（header があれば [header] の行を先に出す）の兵種ごとの値と、共通の値。 */
     private void debugUnitsOf(CommandSender sender, String header, Settings st) {
         if (header != null) {
-            SiegeBotCommand.msg(sender, "[" + header + "]");
+            msg(sender, "[" + header + "]");
         }
-        SiegeBotCommand.msg(sender, "units.default=" + st.defaultUnit.key());
+        msg(sender, "units.default=" + st.defaultUnit.key());
         for (UnitType t : UnitType.values()) {
             Settings.Unit u = st.unit(t);
             List<String> eq = new ArrayList<>();
             for (Map.Entry<String, ItemStack> e : u.equipment.entrySet()) {
                 eq.add(e.getKey() + "=" + e.getValue().getType().getKey().getKey() + modelSuffix(e.getValue()));
             }
-            SiegeBotCommand.msg(sender, String.format(Locale.ROOT,
+            msg(sender, String.format(Locale.ROOT,
                     "%s: suffix=%s speed=%.2f damage=%.2f defense=%.2f max-health=%.1f attack-range=%.2f attack-delay=%d "
                             + "aim.turn-speed=%.1f aim.sway=%.2f aim.turn-sway=%.2f aim.reaction=%dt shield-durability=%s equipment=[%s]",
                     t.key(), u.nameSuffix, u.speed, u.damageMultiplier, u.defenseMultiplier, u.maxHealth, u.attackRange,
                     u.attackDelayTicks, u.aimTurnSpeed, u.aimSway, u.aimTurnSway,
                     u.aimReactionTicks, u.shieldDurability > 0 ? String.valueOf(u.shieldDurability) : "盾のまま", String.join(" ", eq)));
         }
-        SiegeBotCommand.msg(sender, String.format(Locale.ROOT,
+        msg(sender, String.format(Locale.ROOT,
                 "spearman: stop-inside=%.2f back-off-inside=%.2f shield-lower=%dt / archer: range=%.1f min=%.1f keep=%.1f "
                         + "draw=%dt interval=%dt speed=%.2f damage=%.2f inaccuracy=%.2f lead=%.2f",
                 st.spearStopInside, st.spearBackOffInside, st.spearShieldLowerAfterTicks, st.archerRange,
                 st.archerMinDistance, st.archerKeepDistance, st.archerDrawTicks, st.archerShotIntervalTicks,
                 st.archerArrowSpeed, st.archerArrowDamage, st.archerInaccuracy, st.archerLeadFactor));
-        SiegeBotCommand.msg(sender, String.format(Locale.ROOT,
+        msg(sender, String.format(Locale.ROOT,
                 "combat: engage=%.1f push-leash=%.1f guard-leash=%.1f follow=%.1f arrive=%.1f path=%.0f fall-damage=%b "
                         + "regen=%.1f/%dt delay=%dt / shield: enabled=%b lower=%dt / test-bots=%b max=%d / teams=%s,%s",
                 st.engageRadius, st.pushLeash, st.guardLeash, st.followDistance, st.arriveRadius, st.pathRange, st.fallDamage,
@@ -85,13 +87,13 @@ final class BotDebugView {
     /** /sb debug: 各ボットの位置・体力・持ち場・狙い・方針など。 */
     void debug(CommandSender sender) {
         if (plugin.bots().all().isEmpty()) {
-            SiegeBotCommand.msg(sender, "ボットはいません。");
+            msg(sender, "ボットはいません。");
         }
         for (SoldierBot b : plugin.bots().all()) {
             StringBuilder sb = new StringBuilder(b.name()).append(" [").append(b.side().key()).append("・")
                     .append(b.type().key()).append("] ");
             if (!b.alive()) {
-                SiegeBotCommand.msg(sender, sb.append("倒れている").toString());
+                msg(sender, sb.append("倒れている").toString());
                 continue;
             }
             Location l = b.npc.getEntity().getLocation();
@@ -162,16 +164,16 @@ final class BotDebugView {
                     sb.append(" bow=").append(bow);
                 }
             }
-            SiegeBotCommand.msg(sender, sb.toString());
+            msg(sender, sb.toString());
         }
         Separation.SpacingStats st = plugin.separation().measureAll();
         if (st.pairs() == 0) {
-            SiegeBotCommand.msg(sender, "間隔: 対象なし");
+            msg(sender, "間隔: 対象なし");
         } else {
-            SiegeBotCommand.msg(sender, String.format(Locale.ROOT, "間隔: 最小 %.2f / 重なり(<0.6) %d組",
+            msg(sender, String.format(Locale.ROOT, "間隔: 最小 %.2f / 重なり(<0.6) %d組",
                     st.minDistance(), st.overlappingCount()));
         }
-        SiegeBotCommand.msg(sender, plugin.bots().navigationWatch().describeStats());
+        msg(sender, plugin.bots().navigationWatch().describeStats());
     }
 
     /** 持ち場の表示（" anchor=なし" か " anchor=(x, y, z)"）。 */

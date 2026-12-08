@@ -36,7 +36,7 @@ import org.bukkit.entity.Player;
  *   <li>/sbc status               … ボットの方針の一覧</li>
  * </ul>
  */
-public final class PlayerCommand implements TabExecutor {
+public final class PlayerCommand implements TabExecutor, MenuActions {
 
     private static final List<String> SUBS = List.of("menu", "units", "follow", "hold", "call", "retreat", "stance",
             "target", "status");
@@ -129,7 +129,8 @@ public final class PlayerCommand implements TabExecutor {
     }
 
     /** 指示する相手に選べるボット: 今自分が指揮しているボット（自分のボットと、譲られて預かっているボット）。 */
-    List<SoldierBot> candidates(Player p, Side side) {
+    @Override
+    public List<SoldierBot> candidates(Player p, Side side) {
         List<SoldierBot> r = new ArrayList<>();
         for (SoldierBot b : plugin.bots().commandedBy(p.getUniqueId())) {
             if (b.side() == side) {
@@ -154,7 +155,8 @@ public final class PlayerCommand implements TabExecutor {
      * 選んでいる相手のボット名（選んだ順）。空なら全員。消えた・選べなくなったボットは外す
      * （倒れて消えたボットも外れる。全部外れたら全員に戻る）。
      */
-    Set<String> selectedNames(Player p, Side side) {
+    @Override
+    public Set<String> selectedNames(Player p, Side side) {
         LinkedHashSet<String> names = selected.get(p.getUniqueId());
         if (names == null) {
             return Set.of();
@@ -178,7 +180,8 @@ public final class PlayerCommand implements TabExecutor {
     }
 
     /** 指示する相手を、そのボット 1 体だけにする（null で全員）。 */
-    void select(Player p, String botName) {
+    @Override
+    public void select(Player p, String botName) {
         if (botName == null) {
             selected.remove(p.getUniqueId());
         } else {
@@ -187,7 +190,8 @@ public final class PlayerCommand implements TabExecutor {
     }
 
     /** 指示する相手にそのボットを足す（選んでいれば外す）。メニューのシフト+左クリック。 */
-    void toggle(Player p, String botName) {
+    @Override
+    public void toggle(Player p, String botName) {
         LinkedHashSet<String> names = selected.computeIfAbsent(p.getUniqueId(), k -> new LinkedHashSet<>());
         if (!names.remove(botName)) {
             names.add(botName);
@@ -205,7 +209,8 @@ public final class PlayerCommand implements TabExecutor {
     }
 
     /** 指示が効くボット: 選んだ相手（全員か、選んだ 1 体・複数体）。自分のボットの中から選ぶ。 */
-    List<SoldierBot> targets(Player p, Side side) {
+    @Override
+    public List<SoldierBot> targets(Player p, Side side) {
         Set<String> names = selectedNames(p, side);
         if (names.isEmpty()) {
             return candidates(p, side);
@@ -222,7 +227,8 @@ public final class PlayerCommand implements TabExecutor {
     // ---- 指示 ----
 
     /** 自分についてこさせる。構えは今のまま。 */
-    void follow(Player p, Side side) {
+    @Override
+    public void follow(Player p, Side side) {
         apply(p, side, b -> Order.follow(p.getName(), b.order().stance()));
     }
 
@@ -231,7 +237,8 @@ public final class PlayerCommand implements TabExecutor {
      * 倒れているボットは呼べない。orders.call-cooldown-seconds が 0 より大きければ、その間は続けて呼べない。
      * orders.call-blocked-in-combat が true なら、CombatLog で戦闘中のあいだは呼べない。
      */
-    void callToMe(Player p, Side side) {
+    @Override
+    public void callToMe(Player p, Side side) {
         Settings st = plugin.settings(side);
         int cooldown = st.callCooldownTicks;
         long now = Bukkit.getCurrentTick();
@@ -248,7 +255,7 @@ public final class PlayerCommand implements TabExecutor {
                 return;
             }
         }
-        Location to = Formation.groundBelow(p.getLocation());
+        Location to = Terrain.groundBelow(p.getLocation());
         List<SoldierBot> moved = new ArrayList<>();
         List<String> down = new ArrayList<>();
         List<SoldierBot> toMove = new ArrayList<>();
@@ -267,9 +274,9 @@ public final class PlayerCommand implements TabExecutor {
                 double minDist = st.separationMinDistance;
                 List<Location> withPlayer = new ArrayList<>(occupied);
                 withPlayer.add(to);
-                spot = plugin.separation().findOpenSpot(to, withPlayer, minDist);
+                spot = Terrain.findOpenSpot(to, withPlayer, minDist);
                 if (overlapsAny(spot, withPlayer, minDist)) {
-                    spot = plugin.separation().findOpenSpot(to, occupied, minDist);
+                    spot = Terrain.findOpenSpot(to, occupied, minDist);
                 }
             }
             occupied.add(spot);
@@ -290,7 +297,7 @@ public final class PlayerCommand implements TabExecutor {
     /** at が、others のどれかと（縦に重なる範囲で）水平に minDist 未満か。 */
     private static boolean overlapsAny(Location at, List<Location> others, double minDist) {
         for (Location o : others) {
-            if (o.getWorld() == at.getWorld() && Math.abs(o.getY() - at.getY()) < Separation.VERTICAL_OVERLAP
+            if (o.getWorld() == at.getWorld() && Math.abs(o.getY() - at.getY()) < Terrain.VERTICAL_OVERLAP
                     && Math.hypot(o.getX() - at.getX(), o.getZ() - at.getZ()) < minDist) {
                 return true;
             }
@@ -299,12 +306,14 @@ public final class PlayerCommand implements TabExecutor {
     }
 
     /** 戦闘をやめさせ、持ち場（ついてこいなら自分）へ戻らせる。着いたら元の動きに戻る。方針・構えは変えない。 */
-    void retreat(Player p, Side side) {
+    @Override
+    public void retreat(Player p, Side side) {
         plugin.bots().retreat(targets(p, side));
     }
 
     /** 視点の先（見ているブロックの、見ている面の手前）を守らせる。構えは今のまま。 */
-    void holdLookPoint(Player p, Side side) {
+    @Override
+    public void holdLookPoint(Player p, Side side) {
         Point point = plugin.formation().lookPoint(p);
         if (point == null) {
             tell(p, "視点の先にブロックがありません（" + Math.round(plugin.settings(side).holdMaxDistance)
@@ -316,7 +325,8 @@ public final class PlayerCommand implements TabExecutor {
     }
 
     /** 構えだけを変える。動き（追従・地点を守る）はそのまま。 */
-    void setStance(Player p, Side side, Order.Stance stance) {
+    @Override
+    public void setStance(Player p, Side side, Order.Stance stance) {
         apply(p, side, b -> b.order().withStance(stance));
     }
 

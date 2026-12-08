@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
-import siegebot.NavigationWatch.Kind;
 
 /** 詰まりの見張り（{@link NavigationWatch}）・弓兵の射線被りの解除・槍兵の盾の停止上限の純粋な判定の試験。 */
 class NavigationWatchTest {
@@ -23,41 +22,41 @@ class NavigationWatchTest {
 
     @Test
     void classifyPriorityBackoffChaseFineWalk() {
-        assertEquals(Kind.BACKOFF, NavigationWatch.classify(true, true, true, true));
-        assertEquals(Kind.CHASE, NavigationWatch.classify(true, false, true, true));
-        assertEquals(Kind.FINE, NavigationWatch.classify(true, false, false, true));
-        assertEquals(Kind.WALK, NavigationWatch.classify(true, false, false, false));
+        assertEquals(NavKind.BACKOFF, NavigationWatch.classify(true, true, true, true));
+        assertEquals(NavKind.CHASE, NavigationWatch.classify(true, false, true, true));
+        assertEquals(NavKind.FINE, NavigationWatch.classify(true, false, false, true));
+        assertEquals(NavKind.WALK, NavigationWatch.classify(true, false, false, false));
     }
 
     // ---- madeProgress ----
 
     @Test
     void progressByHorizontalMove() {
-        assertTrue(NavigationWatch.madeProgress(Kind.WALK, 0.95, 0, 0, 10, 10));
-        assertFalse(NavigationWatch.madeProgress(Kind.WALK, 0.9, 0, 0, 10, 10)); // ちょうど閾値は進みではない
-        assertTrue(NavigationWatch.madeProgress(Kind.WALK, 0.7, 0, 0.7, 10, 10)); // hypot ≈ 0.99
+        assertTrue(NavigationWatch.madeProgress(NavKind.WALK, 0.95, 0, 0, 10, 10));
+        assertFalse(NavigationWatch.madeProgress(NavKind.WALK, 0.9, 0, 0, 10, 10)); // ちょうど閾値は進みではない
+        assertTrue(NavigationWatch.madeProgress(NavKind.WALK, 0.7, 0, 0.7, 10, 10)); // hypot ≈ 0.99
     }
 
     @Test
     void progressByVerticalMoveForLadders() {
-        assertTrue(NavigationWatch.madeProgress(Kind.WALK, 0, 1.0, 0, 10, 10));
-        assertTrue(NavigationWatch.madeProgress(Kind.CHASE, 0, -1.2, 0, 10, 10));
-        assertFalse(NavigationWatch.madeProgress(Kind.WALK, 0, 0.5, 0, 10, 10));
+        assertTrue(NavigationWatch.madeProgress(NavKind.WALK, 0, 1.0, 0, 10, 10));
+        assertTrue(NavigationWatch.madeProgress(NavKind.CHASE, 0, -1.2, 0, 10, 10));
+        assertFalse(NavigationWatch.madeProgress(NavKind.WALK, 0, 0.5, 0, 10, 10));
     }
 
     @Test
     void progressByGoalShrink() {
-        assertTrue(NavigationWatch.madeProgress(Kind.WALK, 0.1, 0, 0.1, 9.6, 10.0));
-        assertFalse(NavigationWatch.madeProgress(Kind.WALK, 0.1, 0, 0.1, 9.7, 10.0));
-        assertTrue(NavigationWatch.madeProgress(Kind.WALK, 0, 0, 0, 5, INF)); // 基準が無限大なら最初は進み
+        assertTrue(NavigationWatch.madeProgress(NavKind.WALK, 0.1, 0, 0.1, 9.6, 10.0));
+        assertFalse(NavigationWatch.madeProgress(NavKind.WALK, 0.1, 0, 0.1, 9.7, 10.0));
+        assertTrue(NavigationWatch.madeProgress(NavKind.WALK, 0, 0, 0, 5, INF)); // 基準が無限大なら最初は進み
     }
 
     @Test
     void fineIgnoresPositionMoveAndUsesShrinkOnly() {
         // 押し合いで 1 ブロック動いても、持ち場に近づいていなければ進みではない
-        assertFalse(NavigationWatch.madeProgress(Kind.FINE, 1.5, 0, 0, 1.0, 1.0));
-        assertTrue(NavigationWatch.madeProgress(Kind.FINE, 0, 0, 0, 0.7, 1.0));
-        assertFalse(NavigationWatch.madeProgress(Kind.FINE, 0, 0, 0, 0.75, 1.0)); // 0.25 しか縮んでいない
+        assertFalse(NavigationWatch.madeProgress(NavKind.FINE, 1.5, 0, 0, 1.0, 1.0));
+        assertTrue(NavigationWatch.madeProgress(NavKind.FINE, 0, 0, 0, 0.7, 1.0));
+        assertFalse(NavigationWatch.madeProgress(NavKind.FINE, 0, 0, 0, 0.75, 1.0)); // 0.25 しか縮んでいない
     }
 
     @Test
@@ -65,7 +64,7 @@ class NavigationWatchTest {
         // Separation に押されて 0.5 ブロックずつ行ったり来たりしても、0.9 を超えず目標も縮まなければ進みではない
         double best = 10.0;
         for (double dx : new double[] {0.5, -0.4, 0.3, -0.5}) {
-            assertFalse(NavigationWatch.madeProgress(Kind.WALK, dx, 0, 0, 10.0, best));
+            assertFalse(NavigationWatch.madeProgress(NavKind.WALK, dx, 0, 0, 10.0, best));
         }
     }
 
@@ -94,10 +93,10 @@ class NavigationWatchTest {
 
     @Test
     void stuckThresholds() {
-        assertEquals(20, NavigationWatch.stuckThreshold(Kind.BACKOFF));
-        assertEquals(20, NavigationWatch.stuckThreshold(Kind.FINE));
-        assertEquals(30, NavigationWatch.stuckThreshold(Kind.WALK));
-        assertEquals(30, NavigationWatch.stuckThreshold(Kind.CHASE));
+        assertEquals(20, NavigationWatch.stuckThreshold(NavKind.BACKOFF));
+        assertEquals(20, NavigationWatch.stuckThreshold(NavKind.FINE));
+        assertEquals(30, NavigationWatch.stuckThreshold(NavKind.WALK));
+        assertEquals(30, NavigationWatch.stuckThreshold(NavKind.CHASE));
     }
 
     @Test

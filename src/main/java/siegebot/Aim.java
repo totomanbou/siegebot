@@ -50,7 +50,7 @@ final class Aim {
     }
 
     void tick() {
-        for (SoldierBot bot : plugin.bots().all()) {
+        for (SoldierBot bot : plugin.registry().all()) {
             if (!bot.npc.isSpawned() || !(bot.npc.getEntity() instanceof Player p)) {
                 bot.aimSet = false;
                 clearHistory(bot);

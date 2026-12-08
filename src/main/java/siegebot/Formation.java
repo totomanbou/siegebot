@@ -9,27 +9,23 @@ import java.util.Map;
 import org.bukkit.Bukkit;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
-import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
-import org.bukkit.entity.Entity;
-import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
-import org.bukkit.util.BoundingBox;
 import org.bukkit.util.RayTraceResult;
 
 /**
- * 持ち場（アンカー）と横隊の位置の計算、地形・距離のユーティリティ。
+ * 持ち場（アンカー）と横隊の位置の計算、逃げる先の選び方。地形の道具（足場の補正・空き地探し・リーチの距離）は {@link Terrain}。
  * 横隊の並び方（{@link #perRow}・{@link #slotOffset}・{@link #snapYaw45}・{@link #yawToward(double, double)}）は
  * Bukkit に依存しない純粋な計算にしてあり、単体テストできる。メインスレッドからだけ呼ぶ。
  */
 public final class Formation {
 
     /** 横隊の間隔（ブロック）と、1 列に並べる最大の人数（これより多ければ 2 列以上）。 */
-    static final double FORMATION_SPACING = 1.6;
-    static final int FORMATION_ROW_MAX = 5;
+    static final double FORMATION_SPACING = Constants.FORMATION_SPACING;
+    static final int FORMATION_ROW_MAX = Constants.FORMATION_ROW_MAX;
     /** 横隊の自分の位置にこの距離まで寄れば着いたとする（ブロック）。 */
-    static final double FORMATION_ARRIVE = 0.6;
+    static final double FORMATION_ARRIVE = Constants.FORMATION_ARRIVE;
 
     /**
      * 持ち場の位置と、その位置が横隊の中の自分の位置か。
@@ -81,12 +77,12 @@ public final class Formation {
      * </ul>
      * 1 体だけなら base（相手の足元・守る地点）で、横隊には入らない。
      * 横隊に入っているのに自分の位置に立てないボットは、横隊の他の位置と重ならない近くの立てる所に置く
-     * （{@link Separation#findOpenSpot}。位置は横隊に入っている扱い）。
+     * （{@link Terrain#findOpenSpot}。位置は横隊に入っている扱い）。
      */
     public Layout computeLayout() {
         Layout layout = new Layout();
         Map<StationKey, List<SoldierBot>> groups = new LinkedHashMap<>();
-        for (SoldierBot b : plugin.bots().all()) {
+        for (SoldierBot b : plugin.registry().all()) {
             if (b.order == null || !b.npc.isSpawned()) {
                 continue;
             }
@@ -114,13 +110,13 @@ public final class Formation {
                 return;
             }
             leader = p;
-            base = groundBelow(p.getLocation());
+            base = Terrain.groundBelow(p.getLocation());
         } else {
             Location l = o.point().toLocation();
             if (l == null) {
                 return;
             }
-            base = groundBelow(l);
+            base = Terrain.groundBelow(l);
         }
         int n = group.size();
         if (n == 1) {
@@ -140,14 +136,14 @@ public final class Formation {
                     break;
                 }
             }
-            yaw = fixed != null ? fixed : yawToward(base, plugin.bots().spawnLocation(group.get(0).side.opposite()));
+            yaw = fixed != null ? fixed : yawToward(base, plugin.data().spawnLocation(group.get(0).side.opposite()));
             back = 0.0;
         }
         Location[] slots = new Location[n];
         List<Location> claimed = new ArrayList<>();
         for (int i = 0; i < n; i++) {
             double[] d = slotOffset(i, n, yaw, back);
-            slots[i] = standNear(base.getWorld(), base.getX() + d[0], base.getY(), base.getZ() + d[1]);
+            slots[i] = Terrain.standNear(base.getWorld(), base.getX() + d[0], base.getY(), base.getZ() + d[1]);
             if (slots[i] != null) {
                 claimed.add(slots[i]);
             }
@@ -156,7 +152,7 @@ public final class Formation {
         for (int i = 0; i < n; i++) {
             Location at = slots[i];
             if (at == null) {
-                at = plugin.separation().findOpenSpot(base, claimed, minDist);
+                at = Terrain.findOpenSpot(base, claimed, minDist);
                 claimed.add(at);
             }
             layout.anchors.put(group.get(i), new Anchor(at, true));
@@ -177,7 +173,7 @@ public final class Formation {
         Block hit = r.getHitBlock();
         BlockFace face = r.getHitBlockFace();
         Block stand = hit.getRelative(face == null ? BlockFace.UP : face);
-        return Point.of(groundBelow(stand.getLocation().add(0.5, 0, 0.5)));
+        return Point.of(Terrain.groundBelow(stand.getLocation().add(0.5, 0, 0.5)));
     }
 
     // ---- 横隊の純粋な計算 ----
@@ -252,35 +248,7 @@ public final class Formation {
         return Math.toDegrees(Math.atan2(-dx, dz));
     }
 
-    // ---- 地形・距離 ----
-
-    /** 空中（ジャンプ中・飛行中）の位置なら、真下の足場の上に直す。経路探索は空中の地点に向かえないため。 */
-    static Location groundBelow(Location loc) {
-        Block b = loc.getBlock();
-        int minY = loc.getWorld().getMinHeight();
-        for (int i = 0; i < 32 && b.getY() > minY; i++) {
-            if (b.getRelative(BlockFace.DOWN).getType().isSolid()) {
-                return b.getLocation().add(0.5, 0, 0.5);
-            }
-            b = b.getRelative(BlockFace.DOWN);
-        }
-        return loc;
-    }
-
-    /** (x, z) の、高さ y の近く（上 2・下 3 まで）で立てる所（足と頭が通れて足元が固い）。なければ null。 */
-    static Location standNear(World w, double x, double y, double z) {
-        int bx = (int) Math.floor(x);
-        int bz = (int) Math.floor(z);
-        int by = (int) Math.floor(y);
-        for (int dy : new int[] {0, 1, -1, 2, -2, -3}) {
-            Block feet = w.getBlockAt(bx, by + dy, bz);
-            if (feet.isPassable() && !feet.isLiquid() && feet.getRelative(BlockFace.UP).isPassable()
-                    && feet.getRelative(BlockFace.DOWN).getType().isSolid()) {
-                return new Location(w, x, by + dy, z);
-            }
-        }
-        return null;
-    }
+    // ---- 逃げる先 ----
 
     /** {@link #retreatSpot(Location, Location, double, List, double, String)} を、他のボットを避けずに呼ぶ。 */
     static Location retreatSpot(Location here, Location from, double distance) {
@@ -364,7 +332,7 @@ public final class Formation {
             }
             boolean clear = true;
             for (double[] o : occupied) {
-                if (Math.abs(c[1] - o[1]) < Separation.VERTICAL_OVERLAP
+                if (Math.abs(c[1] - o[1]) < Terrain.VERTICAL_OVERLAP
                         && Math.hypot(c[0] - o[0], c[2] - o[2]) < minDist) {
                     clear = false;
                     break;
@@ -375,16 +343,5 @@ public final class Formation {
             }
         }
         return firstStandable;
-    }
-
-    /** self の目から target の当たり判定の箱までの距離（プレイヤーのリーチの測り方）。 */
-    static double reachDistance(LivingEntity self, Entity target) {
-        Location eye = self.getEyeLocation();
-        BoundingBox b = target.getBoundingBox();
-        double x = Math.max(b.getMinX(), Math.min(eye.getX(), b.getMaxX()));
-        double y = Math.max(b.getMinY(), Math.min(eye.getY(), b.getMaxY()));
-        double z = Math.max(b.getMinZ(), Math.min(eye.getZ(), b.getMaxZ()));
-        return Math.sqrt((x - eye.getX()) * (x - eye.getX()) + (y - eye.getY()) * (y - eye.getY())
-                + (z - eye.getZ()) * (z - eye.getZ()));
     }
 }

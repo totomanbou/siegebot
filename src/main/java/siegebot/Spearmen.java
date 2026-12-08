@@ -33,7 +33,7 @@ final class Spearmen implements UnitCombat {
 
     void tick() {
         long now = Bukkit.getCurrentTick();
-        for (SoldierBot bot : plugin.bots().all()) {
+        for (SoldierBot bot : plugin.registry().all()) {
             if (bot.type != UnitType.SPEARMAN || !bot.npc.isSpawned() || !(bot.npc.getEntity() instanceof Player p)) {
                 continue;
             }
@@ -58,7 +58,7 @@ final class Spearmen implements UnitCombat {
             return; // 盾で防いでいる間は突かない・相手を向かない（盾は向いている側しか防げない）
         }
         Settings.Unit unit = s.unit(UnitType.SPEARMAN);
-        double d = Formation.reachDistance(p, t);
+        double d = Terrain.reachDistance(p, t);
         if (d > unit.attackRange || !p.hasLineOfSight(t)) {
             return;
         }
@@ -84,7 +84,7 @@ final class Spearmen implements UnitCombat {
      *   <li>届かない・見えない: 近づく（Citizens の追跡。殴らない）。</li>
      *   <li>届く: 止まる。届く距離より back-off-inside 以上内側まで寄られたら、届くぎりぎりまで下がる。</li>
      * </ul>
-     * 届くかは、目から相手の当たり判定の箱までの距離（{@link Formation#reachDistance}）で比べる（プレイヤーのリーチと同じ測り方）。
+     * 届くかは、目から相手の当たり判定の箱までの距離（{@link Terrain#reachDistance}）で比べる（プレイヤーのリーチと同じ測り方）。
      */
     @Override
     public boolean tickCombatMove(SoldierBot bot, Navigator nav, LivingEntity self, LivingEntity target,
@@ -102,12 +102,12 @@ final class Spearmen implements UnitCombat {
             return true;
         }
         double reach = s.unit(UnitType.SPEARMAN).attackRange;
-        double d = Formation.reachDistance(self, target);
+        double d = Terrain.reachDistance(self, target);
         if (d <= reach && self.hasLineOfSight(target)) {
             boolean canBackOff = now >= bot.backoffCooldownUntilTick;
             if (canBackOff && d < reach - s.spearBackOffInside) {
                 Location away = Formation.retreatSpot(self.getLocation(), target.getLocation(), reach - s.spearStopInside - d,
-                        plugin.bots().aliveLocations(List.of(bot)), s.separationEnabled ? s.separationMinDistance : 0.0, bot.name);
+                        plugin.registry().aliveLocations(List.of(bot)), s.separationEnabled ? s.separationMinDistance : 0.0, bot.name);
                 if (away != null) {
                     if (!bot.backingOff || !nav.isNavigating()) {
                         bot.backoffStartTick = now;
@@ -149,7 +149,7 @@ final class Spearmen implements UnitCombat {
     /** 追う道に巣があったので今は追わず、届く距離にもいない敵か（狙いに選ばない）。 */
     @Override
     public boolean isChaseBlocked(SoldierBot bot, LivingEntity self, LivingEntity enemy, long now, Settings s) {
-        return webBlocked(bot, enemy, now) && Formation.reachDistance(self, enemy) > s.unit(bot.type).attackRange;
+        return webBlocked(bot, enemy, now) && Terrain.reachDistance(self, enemy) > s.unit(bot.type).attackRange;
     }
 
     /**
@@ -158,7 +158,7 @@ final class Spearmen implements UnitCombat {
      */
     void checkChasePaths() {
         long now = Bukkit.getCurrentTick();
-        for (SoldierBot bot : plugin.bots().all()) {
+        for (SoldierBot bot : plugin.registry().all()) {
             bot.webBlocked.values().removeIf(until -> until <= now);
             if (!plugin.settings(bot.side).spearAvoidCobweb || bot.type != UnitType.SPEARMAN || !bot.npc.isSpawned()
                     || !(bot.npc.getEntity() instanceof LivingEntity self)) {

@@ -1,6 +1,5 @@
 package siegebot;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -16,29 +15,22 @@ import net.citizensnpcs.api.ai.PathStrategy;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
-import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.block.Block;
-import org.bukkit.block.BlockFace;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.util.Vector;
 
 /**
  * ボットどうしが重ならないようにする。毎 tick、近すぎる（水平距離が separation.min-distance 未満）ボットの組を水平に押し分け、
- * 出す・呼び寄せる・移すときは {@link #findOpenSpot} で空いている立てる所を探す。人間のプレイヤーは対象にしない。
+ * 出す・呼び寄せる・移すときの空いている立てる所の探索は {@link Terrain#findOpenSpot} にある。人間のプレイヤーは対象にしない。
  * 同じ陣営のボットが道の上を逆向きに歩いてすれ違うときだけは、プレイヤーどうしの接触と同じく弱い押しだけにする。
- * 押し分けの計算（{@link #computeSteps}）・崖のガード（{@link #filterByHazard}）・空き地探し（{@link #findOpenGridSpot}）は
+ * 押し分けの計算（{@link #computeSteps}）・崖のガード（{@link #filterByHazard}）は
  * Bukkit に依存しない純粋な計算にしてあり、単体テストできる。メインスレッドからだけ呼ぶ。
  */
 final class Separation {
 
     static final int TICK_PERIOD = 1;
 
-    /** プレイヤーの高さ。縦の差がこれ未満の組だけを重なりの対象にする。 */
-    static final double VERTICAL_OVERLAP = 1.8;
-    /** 当たり判定の幅。/sb debug の重なりの判定の閾値。 */
-    static final double HITBOX_WIDTH = 0.6;
-    static final double HALF_WIDTH = 0.3;
     /** 近すぎる分（minDist - d）に掛けて押す速さ（ブロック/tick）にする係数。 */
     static final double PUSH_GAIN = 0.60;
     /** 厳密に分ける押しの上限（ブロック/tick）。 */
@@ -50,13 +42,11 @@ final class Separation {
     /** これを超える速度の変化があるときだけ setVelocity する。 */
     static final double MIN_VELOCITY_DELTA = 0.01;
     /** 押す先の足元を確かめる距離（体の半分 + 最大の押し + 余裕）。 */
-    static final double CLIFF_PROBE = HALF_WIDTH + MAX_PUSH + 0.05;
+    static final double CLIFF_PROBE = Terrain.HALF_WIDTH + MAX_PUSH + 0.05;
     /** すれ違いの記録は、距離が minDist + この値まで離れるまで保つ（縁で行ったり来たりしないため）。 */
     static final double PASS_KEEP_MARGIN = 0.15;
     /** ダメージを受けてからこの tick の間は押さない（ノックバックを消さない）。 */
     static final int DAMAGE_GRACE_TICKS = 2;
-    static final int BFS_MAX_RADIUS = 6;
-    static final int BFS_MAX_VISITED = 160;
 
     private static final double EPS = 1e-9;
     private static final double SAME_POS = 1e-6;
@@ -118,12 +108,6 @@ final class Separation {
         boolean isSafe(double probeX, int feetY, double probeZ);
     }
 
-    /** (bx, bz) の柱で、refY の近く（dy が 0・1・-1）に立てる足の高さ。立てなければ {@link Integer#MIN_VALUE}。 */
-    @FunctionalInterface
-    interface StandableGrid {
-        int standY(int bx, int bz, int refY);
-    }
-
     enum DirSource { PATH, VELOCITY, NONE }
 
     record DirInfo(boolean hasDir, double dx, double dz, DirSource source) {
@@ -134,27 +118,6 @@ final class Separation {
 
     void clearState() {
         passingByWorld.clear();
-    }
-
-    // ---- ブロックの判定 ----
-
-    /** 立つと危ない・入ってはいけないブロック（液体以外）。 */
-    static boolean isHazard(Material m) {
-        return m != null && (m == Material.WATER || m == Material.LAVA || m == Material.FIRE
-                || m == Material.SOUL_FIRE || m == Material.CAMPFIRE || m == Material.SOUL_CAMPFIRE
-                || m == Material.MAGMA_BLOCK || m == Material.CACTUS || m == Material.SWEET_BERRY_BUSH
-                || m == Material.WITHER_ROSE || m == Material.POWDER_SNOW);
-    }
-
-    private static boolean isBad(Block b) {
-        return b.isLiquid() || isHazard(b.getType());
-    }
-
-    /** 足元か頭が、液体・危険なブロック・蜘蛛の巣・登れるブロックなら true（押すと動きを邪魔する・危ない）。 */
-    static boolean isImpeded(Block feet) {
-        Block head = feet.getRelative(BlockFace.UP);
-        return isBad(feet) || isBad(head) || feet.getType() == Material.COBWEB || head.getType() == Material.COBWEB
-                || Tag.CLIMBABLE.isTagged(feet.getType());
     }
 
     // ---- 進む向き ----
@@ -197,7 +160,7 @@ final class Separation {
         Map<UUID, List<BotSample>> byWorld = new HashMap<>();
         Map<UUID, World> worlds = new HashMap<>();
         Map<String, LivingEntity> entities = new HashMap<>();
-        for (SoldierBot b : plugin.bots().all()) {
+        for (SoldierBot b : plugin.registry().all()) {
             if (!b.alive() || !(b.npc.getEntity() instanceof LivingEntity le) || le.isDead()) {
                 continue;
             }
@@ -206,7 +169,7 @@ final class Separation {
             Block feet = le.getWorld().getBlockAt(l.getBlockX(), (int) Math.floor(l.getY() + 0.01), l.getBlockZ());
             Settings bs = plugin.settings(b.side());
             boolean eligible = bs.separationEnabled && le.isOnGround() && !le.isInsideVehicle()
-                    && now - b.lastDamagedTick >= DAMAGE_GRACE_TICKS && !isImpeded(feet);
+                    && now - b.lastDamagedTick >= DAMAGE_GRACE_TICKS && !Terrain.isImpeded(feet);
             double botMinDist = bs.separationEnabled ? bs.separationMinDistance : 0.0;
             Navigator nav = b.npc.getNavigator();
             boolean navLocationOnly = nav.isNavigating() && nav.getEntityTarget() == null;
@@ -308,7 +271,7 @@ final class Separation {
             BotSample b = bots.get(ib);
             double pairDist = Math.max(a.minDist(), b.minDist());
             return pairDist <= 0.0 || a.side() != b.side() || !a.navLocationOnly() || !b.navLocationOnly()
-                    || Math.abs(a.y() - b.y()) >= VERTICAL_OVERLAP
+                    || Math.abs(a.y() - b.y()) >= Terrain.VERTICAL_OVERLAP
                     || Math.hypot(a.x() - b.x(), a.z() - b.z()) >= pairDist + PASS_KEEP_MARGIN;
         });
 
@@ -320,7 +283,7 @@ final class Separation {
             BotSample bi = bots.get(i);
             for (int j = i + 1; j < n; j++) {
                 BotSample bj = bots.get(j);
-                if (Math.abs(bi.y() - bj.y()) >= VERTICAL_OVERLAP) {
+                if (Math.abs(bi.y() - bj.y()) >= Terrain.VERTICAL_OVERLAP) {
                     continue;
                 }
                 double dx = bi.x() - bj.x();
@@ -474,7 +437,7 @@ final class Separation {
     /** 1 つのブロックの、安全の判定に使う性質（Bukkit に依存しない形）。 */
     record Cell(Material type, boolean liquid, boolean passable, boolean solid) {
         boolean bad() {
-            return liquid || isHazard(type);
+            return liquid || Terrain.isHazard(type);
         }
 
         /** 足場になる（固い、または通れない）。 */
@@ -524,103 +487,6 @@ final class Separation {
         return below2.floor();
     }
 
-    // ---- 空いている立てる所を探す ----
-
-    /** (x, y, z) が、occupied のどれとも（縦に重なる範囲で）水平に minDist 以上離れているか。 */
-    private static boolean isClear(double x, double y, double z, List<double[]> occupied, double minDist) {
-        for (double[] o : occupied) {
-            if (Math.abs(y - o[1]) >= VERTICAL_OVERLAP) {
-                continue;
-            }
-            double dx = x - o[0];
-            double dz = z - o[2];
-            if (dx * dx + dz * dz < minDist * minDist) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
-     * origin に立てるなら origin。重なるなら、origin から歩いて行ける（4 近傍で段差 ±1 まで・半径 {@link #BFS_MAX_RADIUS}・
-     * 訪ねるマスは {@link #BFS_MAX_VISITED} まで）マスの中心のうち、最初に空いているものを返す。なければ origin のまま。
-     *
-     * @param occupied {x, y, z} の一覧（同じワールドのもの）
-     */
-    static double[] findOpenGridSpot(double originX, double originY, double originZ, List<double[]> occupied,
-                                     double minDist, StandableGrid grid) {
-        double[] origin = {originX, originY, originZ};
-        if (isClear(originX, originY, originZ, occupied, minDist)) {
-            return origin;
-        }
-        int startX = (int) Math.floor(originX);
-        int startY = (int) Math.floor(originY + 0.01);
-        int startZ = (int) Math.floor(originZ);
-        int stand = grid.standY(startX, startZ, startY);
-        if (stand != Integer.MIN_VALUE) {
-            startY = stand;
-        }
-        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-        ArrayDeque<int[]> queue = new ArrayDeque<>();
-        Set<Long> visited = new HashSet<>();
-        queue.add(new int[] {startX, startY, startZ});
-        visited.add(cellKey(startX, startZ));
-        while (!queue.isEmpty()) {
-            int[] cur = queue.poll();
-            if ((cur[0] != startX || cur[2] != startZ || stand != Integer.MIN_VALUE)
-                    && isClear(cur[0] + 0.5, cur[1], cur[2] + 0.5, occupied, minDist)) {
-                return new double[] {cur[0] + 0.5, cur[1], cur[2] + 0.5};
-            }
-            for (int[] dd : dirs) {
-                int nx = cur[0] + dd[0];
-                int nz = cur[2] + dd[1];
-                if (Math.abs(nx - startX) > BFS_MAX_RADIUS || Math.abs(nz - startZ) > BFS_MAX_RADIUS
-                        || visited.size() >= BFS_MAX_VISITED || !visited.add(cellKey(nx, nz))) {
-                    continue;
-                }
-                int ny = grid.standY(nx, nz, cur[1]);
-                if (ny != Integer.MIN_VALUE && Math.abs(ny - cur[1]) <= 1) {
-                    queue.add(new int[] {nx, ny, nz});
-                }
-            }
-        }
-        return origin;
-    }
-
-    private static long cellKey(int x, int z) {
-        return ((long) x << 32) ^ (z & 0xFFFFFFFFL);
-    }
-
-    /** そのマスに立てるか（足と頭が通れて、液体・危険・蜘蛛の巣でなく、足元が固く危険でない）。 */
-    private static boolean canStand(Block feet) {
-        Block head = feet.getRelative(BlockFace.UP);
-        Block below = feet.getRelative(BlockFace.DOWN);
-        return feet.isPassable() && head.isPassable() && !isBad(feet) && !isBad(head) && !isBad(below)
-                && feet.getType() != Material.COBWEB && head.getType() != Material.COBWEB
-                && (below.getType().isSolid() || !below.isPassable());
-    }
-
-    /** origin の近くの、他のボット（occupied）と minDist 以上離れた立てる場所。見つからなければ origin（の足場）のまま。 */
-    Location findOpenSpot(Location origin, List<Location> occupied, double minDist) {
-        Location base = Formation.groundBelow(origin);
-        World w = base.getWorld();
-        List<double[]> occ = new ArrayList<>();
-        for (Location l : occupied) {
-            if (l.getWorld() == w) {
-                occ.add(new double[] {l.getX(), l.getY(), l.getZ()});
-            }
-        }
-        double[] r = findOpenGridSpot(base.getX(), base.getY(), base.getZ(), occ, minDist, (bx, bz, refY) -> {
-            for (int dy : new int[] {0, 1, -1}) {
-                if (canStand(w.getBlockAt(bx, refY + dy, bz))) {
-                    return refY + dy;
-                }
-            }
-            return Integer.MIN_VALUE;
-        });
-        return new Location(w, r[0], r[1], r[2], origin.getYaw(), origin.getPitch());
-    }
-
     // ---- /sb debug ----
 
     /** 1 つのワールドの位置 {x, y, z} の一覧から、縦に重なる組の水平の最小距離と、当たり判定が重なる組の数。 */
@@ -632,13 +498,13 @@ final class Separation {
             for (int j = i + 1; j < positions.size(); j++) {
                 double[] a = positions.get(i);
                 double[] b = positions.get(j);
-                if (Math.abs(a[1] - b[1]) >= VERTICAL_OVERLAP) {
+                if (Math.abs(a[1] - b[1]) >= Terrain.VERTICAL_OVERLAP) {
                     continue;
                 }
                 double d = Math.hypot(a[0] - b[0], a[2] - b[2]);
                 pairs++;
                 min = Math.min(min, d);
-                if (d < HITBOX_WIDTH) {
+                if (d < Terrain.HITBOX_WIDTH) {
                     overlapping++;
                 }
             }
@@ -649,7 +515,7 @@ final class Separation {
     /** 全ワールドの生きているボットの間隔（組がなければ minDistance は +∞）。 */
     SpacingStats measureAll() {
         Map<World, List<double[]>> byWorld = new HashMap<>();
-        for (SoldierBot b : plugin.bots().all()) {
+        for (SoldierBot b : plugin.registry().all()) {
             if (b.alive()) {
                 Location l = b.npc.getEntity().getLocation();
                 byWorld.computeIfAbsent(l.getWorld(), w -> new ArrayList<>()).add(new double[] {l.getX(), l.getY(), l.getZ()});

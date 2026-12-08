@@ -45,7 +45,7 @@ final class Archers implements UnitCombat {
 
     void tick() {
         long now = Bukkit.getCurrentTick();
-        for (SoldierBot bot : plugin.bots().all()) {
+        for (SoldierBot bot : plugin.registry().all()) {
             if (bot.type != UnitType.ARCHER || !bot.npc.isSpawned() || !(bot.npc.getEntity() instanceof Player p)) {
                 continue;
             }
@@ -59,7 +59,7 @@ final class Archers implements UnitCombat {
 
     /** 弓を下ろす（全員。設定の読み直しのとき）。 */
     void lowerAll() {
-        for (SoldierBot bot : plugin.bots().all()) {
+        for (SoldierBot bot : plugin.registry().all()) {
             if (bot.npc.getEntity() instanceof Player p) {
                 lower(bot, p);
             }
@@ -114,7 +114,7 @@ final class Archers implements UnitCombat {
                 lower(bot, p);
                 bot.allyBlockedSinceTick = -1;
                 bot.lastRetargetTick = 0;
-                plugin.bots().navigationWatch().recordSimple(bot, NavigationWatch.Reason.ALLY_LINE,
+                plugin.navigationWatch().recordSimple(bot, NavigationWatch.Reason.ALLY_LINE,
                         "target=" + t.getName(), now);
             }
             return;
@@ -257,7 +257,7 @@ final class Archers implements UnitCombat {
             boolean canBackOff = now >= bot.backoffCooldownUntilTick;
             if (canBackOff && d < s.archerMinDistance && !guard) {
                 Location away = Formation.retreatSpot(here, t, s.archerKeepDistance - d,
-                        plugin.bots().aliveLocations(List.of(bot)), s.separationEnabled ? s.separationMinDistance : 0.0, bot.name);
+                        plugin.registry().aliveLocations(List.of(bot)), s.separationEnabled ? s.separationMinDistance : 0.0, bot.name);
                 if (away != null) {
                     if (!bot.backingOff || !nav.isNavigating()) {
                         bot.backoffStartTick = now;
